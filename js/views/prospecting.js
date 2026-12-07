@@ -82,7 +82,7 @@ function whitespace() {
 
 function research() {
   const db = store.db;
-  const accs = db.accounts.filter((a) => a.status !== 'Repassada').sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const accs = db.accounts.filter((a) => a.status !== 'Repassada').sort((a, b) => (a.name || '').localeCompare(b.name, 'pt-BR'));
   const q = (a, extra) => encodeURIComponent(`"${a.name}" ${extra}`);
   return section('Pesquisa de fora para dentro', h('small', { class: 'muted' }, 'Atalhos de busca por conta — registre o que achar como item de prospecção'),
     h('ul', { class: 'list compact' }, accs.map((a) => h('li', null,

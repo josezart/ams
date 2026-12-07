@@ -70,7 +70,7 @@ function computeStats(acc) {
   const followUps = db.interactions.filter((i) => mine(i) && i.followUpDate && !i.followUpDone);
   const overdueFU = followUps.filter((i) => i.followUpDate < ref);
   const lic = db.licenses.filter((l) => mine(l) && ['Ativa', 'Não iniciada'].includes(l.status));
-  const upcoming = lic.filter((l) => l.renewalDate && l.renewalDate >= ref && l.type !== 'Perpetual').sort((a, b) => a.renewalDate.localeCompare(b.renewalDate));
+  const upcoming = lic.filter((l) => l.renewalDate && l.renewalDate >= ref && l.type !== 'Perpetual').sort((a, b) => (a.renewalDate || '').localeCompare(b.renewalDate));
   const nextExpiry = upcoming[0] || null;
   const pre = db.prospects.filter((p) => mine(p) && OPEN_PRE(p));
   const prePotential = pre.reduce((s, p) => s + (Number(p.potential) || 0), 0);
@@ -80,11 +80,11 @@ function computeStats(acc) {
   const mrp = db.mrp.filter((m) => mine(m));
   const mrpNow = mrp.filter((m) => m.period === qk);
   // Próxima renovação = primeiro MRP ainda Aberto a partir do trimestre atual (ignora Renovado, Renovado parcial e Perdido).
-  const mrpNext = mrp.filter((m) => m.period >= qk && (m.status || 'Aberto') === 'Aberto').sort((a, b) => a.period.localeCompare(b.period))[0] || null;
+  const mrpNext = mrp.filter((m) => m.period >= qk && (m.status || 'Aberto') === 'Aberto').sort((a, b) => (a.period || '').localeCompare(b.period))[0] || null;
   const mrpNextOpen = mrpNext ? mrp.filter((m) => m.period === mrpNext.period && (m.status || 'Aberto') === 'Aberto').reduce((s, m) => s + (Number(m.value) || 0), 0) : 0;
-  const mrpFy = mrp.filter((m) => m.period.slice(0, 6) === qk.slice(0, 6)).reduce((s, m) => s + (Number(m.value) || 0), 0);
+  const mrpFy = mrp.filter((m) => (m.period || '').slice(0, 6) === qk.slice(0, 6)).reduce((s, m) => s + (Number(m.value) || 0), 0);
   const execDone = db.engagements.filter((e) => mine(e) && e.status === 'Realizada' && e.date >= addDays(ref, -180));
-  const execNext = db.engagements.filter((e) => mine(e) && ['Planejada', 'Agendada'].includes(e.status) && e.date >= ref).sort((a, b) => a.date.localeCompare(b.date))[0] || null;
+  const execNext = db.engagements.filter((e) => mine(e) && ['Planejada', 'Agendada'].includes(e.status) && e.date >= ref).sort((a, b) => (a.date || '').localeCompare(b.date))[0] || null;
   const sales = db.sales.filter((s) => mine(s));
 
   const reasons = [];
@@ -220,7 +220,7 @@ export function quotaSummary(period) {
     rr: sold.filter((s) => s.type === 'RR').reduce((s, x) => s + (Number(x.value) || 0), 0),
     nb: sold.filter((s) => s.type === 'NB').reduce((s, x) => s + (Number(x.value) || 0), 0),
   };
-  const mrp = db.mrp.filter((m) => (/^FY\d{4}$/.test(period) ? m.period.startsWith(period) : m.period === period)).reduce((s, m) => s + (Number(m.value) || 0), 0);
+  const mrp = db.mrp.filter((m) => (/^FY\d{4}$/.test(period) ? (m.period || '').startsWith(period) : m.period === period)).reduce((s, m) => s + (Number(m.value) || 0), 0);
   return { q, ref, mrp };
 }
 
@@ -266,7 +266,7 @@ export function suggestions() {
     if (!active(a) || m.status !== 'Aberto' || !(m.period === qk || m.period === shiftQuarter(qk, 1))) return;
     const end = periodBounds(m.period, db.settings.fyEndMonth).end;
     const d = daysBetween(ref, end);
-    add({ key: 'mrp:' + m.id, title: `Renovação ${m.period.replace('FY20', 'FY').replace('-T', ' Q')} · ${a.name}`, accountId: a.id, category: 'Renovação', reason: `MRP ${fmtUsd(m.value)} · trimestre termina em ${d} dias${m.sfOpp ? '' : ' · sem oportunidade registrada'}`, score: 60 + Math.max(0, (120 - d) / 4) + Math.min(15, (Number(m.value) || 0) / 20000) + tb(a), due: end });
+    add({ key: 'mrp:' + m.id, title: `Renovação ${(m.period || '').replace('FY20', 'FY').replace('-T', ' Q')} · ${a.name}`, accountId: a.id, category: 'Renovação', reason: `MRP ${fmtUsd(m.value)} · trimestre termina em ${d} dias${m.sfOpp ? '' : ' · sem oportunidade registrada'}`, score: 60 + Math.max(0, (120 - d) / 4) + Math.min(15, (Number(m.value) || 0) / 20000) + tb(a), due: end });
   });
 
   const expGroups = {};

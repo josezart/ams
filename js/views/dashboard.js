@@ -43,7 +43,7 @@ export default function dashboard() {
   const mrpNext = db.mrp.filter((m) => m.period === shiftQuarter(qk, 1));
   const sum = (arr, k = 'value') => arr.reduce((s, m) => s + (Number(m[k]) || 0), 0);
   const pre = db.prospects.filter(isOpenPre);
-  const ready = pre.filter((p) => p.stage.startsWith('6'));
+  const ready = pre.filter((p) => (p.stage || '').startsWith('6'));
   const fus = db.interactions.filter((i) => i.followUpDate && !i.followUpDone);
   const overdue = fus.filter((i) => i.followUpDate < ref);
   const pool = db.trials.filter((p) => p.status === 'Ativa');
@@ -52,7 +52,7 @@ export default function dashboard() {
   const wtasks = db.tasks.filter((t) => t.week === ws);
   const wdone = wtasks.filter((t) => t.status === 'Feito').length;
   const wsales = wtasks.length ? Math.round((wtasks.filter((t) => SALES_CATEGORIES.includes(t.category)).length / wtasks.length) * 100) : null;
-  const execs = db.engagements.filter((e) => ['Planejada', 'Agendada'].includes(e.status) && e.date >= ref).sort((a, b) => a.date.localeCompare(b.date));
+  const execs = db.engagements.filter((e) => ['Planejada', 'Agendada'].includes(e.status) && e.date >= ref).sort((a, b) => (a.date || '').localeCompare(b.date));
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
   const attention = stats.filter((x) => x.s.level !== 'na' && x.a.status !== 'Prospect').sort((a, b) => a.s.score - b.s.score).slice(0, 8);

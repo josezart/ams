@@ -22,9 +22,9 @@ function mrp(params) {
   const qk = quarterKey();
   const fy = params.fy || qk.slice(0, 6);
   const qs = [1, 2, 3, 4].map((i) => `${fy}-T${i}`);
-  const rows = db.mrp.filter((m) => m.period.startsWith(fy));
+  const rows = db.mrp.filter((m) => (m.period || '').startsWith(fy));
   const sum = (arr, k = 'value') => arr.reduce((s, m) => s + (Number(m[k]) || 0), 0);
-  const fys = [...new Set(db.mrp.map((m) => m.period.slice(0, 6)))].sort();
+  const fys = [...new Set(db.mrp.map((m) => (m.period || '').slice(0, 6)))].sort();
   if (!fys.includes(fy)) fys.push(fy);
   const done = rows.filter((m) => ['Renovado', 'Renovado parcial'].includes(m.status));
   return h('div', null,

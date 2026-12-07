@@ -160,7 +160,7 @@ export function accLabel(a) {
   return p ? `${p.name} › ${a.name}` : a.name;
 }
 export function accountOptions() {
-  return [...all('accounts')].map((a) => ({ ...a, label: accLabel(a) })).sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+  return [...all('accounts')].map((a) => ({ ...a, label: accLabel(a) })).sort((a, b) => String(a.label || '').localeCompare(String(b.label || ''), 'pt-BR'));
 }
 export function unitLabel(u) {
   const units = all('units');
@@ -188,7 +188,7 @@ export function buildForm(entity, rec) {
     const accId = getAcc();
     const fam = new Set([accId]);
     all('accounts').forEach((a) => (a.parentId === accId || a.id === all('accounts').find((x) => x.id === accId)?.parentId) && fam.add(a.id));
-    const list = all('contacts').filter((c) => !accId || fam.has(c.accountId)).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    const list = all('contacts').filter((c) => !accId || fam.has(c.accountId)).sort((a, b) => (a.name || '').localeCompare(b.name, 'pt-BR'));
     sel.innerHTML = '';
     if (!multi) sel.append(h('option', { value: '' }, '—'));
     list.forEach((c) => sel.append(h('option', { value: c.id, selected: multi ? (value || []).includes(c.id) : value === c.id }, c.name + (c.title ? ` · ${c.title}` : ''))));

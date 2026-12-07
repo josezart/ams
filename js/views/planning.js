@@ -163,7 +163,7 @@ function monthQuarter(ym) {
 
 // ---------- Agenda executiva ----------
 function execBlock(key, b) {
-  const list = store.db.engagements.filter((e) => inRange(e.date, b)).sort((x, y) => x.date.localeCompare(y.date));
+  const list = store.db.engagements.filter((e) => inRange(e.date, b)).sort((x, y) => (x.date || '').localeCompare(y.date));
   return section(`Agenda executiva · ${periodLabel(key)} (${list.length})`, h('div', { class: 'card-actions' },
     h('small', { class: 'muted' }, 'Executive & Champion Alignment — reuniões com diretores e eventos'),
     btn('＋ Encontro / evento', () => openForm('engagements', { date: b.start }), 'small primary')),

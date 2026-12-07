@@ -2,6 +2,7 @@
 import { encryptVault, decryptWithPassword, decryptWithKey, deriveKeyCtx } from './crypto.js';
 import { uid, today, norm } from './util.js';
 import * as gh from './github.js';
+import { DEFAULTS } from './schema.js';
 import { D, applyDomain, migrateKeys } from './domain.js';
 
 export const LS_VAULT = 'ams.vault';
@@ -77,6 +78,8 @@ export function normalizeDb(db) {
   }
   const pack = db.domain || activePack;
   if (pack) migrateKeys(db, pack);
+  // Iniciativas sem estágio (ex.: vindas de importação) entram como "1 · Hipótese"
+  (Array.isArray(db.prospects) ? db.prospects : []).forEach((p) => { if (p && !p.stage) p.stage = DEFAULTS.prospects.stage; });
   COLLECTIONS.forEach((c) => (db[c] = Array.isArray(db[c]) ? db[c] : []));
   return db;
 }

@@ -29,7 +29,7 @@ export default function licensesView({ params }) {
     ),
     section('Calendário de renovações (12 meses)', null, chart({
       type: 'bar',
-      data: { labels: months.map(monthLabel), datasets: [{ label: 'Itens a renovar', data: months.map((m) => upcoming.filter((l) => l.renewalDate.startsWith(m)).length), backgroundColor: '#F59E0B' }] },
+      data: { labels: months.map(monthLabel), datasets: [{ label: 'Itens a renovar', data: months.map((m) => upcoming.filter((l) => (l.renewalDate || '').startsWith(m)).length), backgroundColor: '#F59E0B' }] },
       options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } },
     }, 170)),
     h('div', { class: 'filters' },

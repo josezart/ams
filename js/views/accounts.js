@@ -26,7 +26,7 @@ export function accountsView({ params }) {
   const sel = (key, opts, label) => h('select', { onchange: (e) => setParam(key, e.target.value) }, h('option', { value: '' }, label), opts.map((o) => (Array.isArray(o) ? h('option', { value: o[0], selected: f[key] === o[0] }, o[1]) : h('option', { value: o, selected: f[key] === o }, o))));
   const flat = [];
   const sortKey = params.sort || 'name';
-  const sorter = { name: (x, y) => x.a.name.localeCompare(y.a.name, 'pt-BR'), health: (x, y) => x.s.score - y.s.score, mrp: (x, y) => y.s.mrpFy - x.s.mrpFy, pre: (x, y) => y.s.prePotential - x.s.prePotential }[sortKey] || ((x, y) => 0);
+  const sorter = { name: (x, y) => (x.a.name || '').localeCompare(y.a.name || '', 'pt-BR'), health: (x, y) => x.s.score - y.s.score, mrp: (x, y) => y.s.mrpFy - x.s.mrpFy, pre: (x, y) => y.s.prePotential - x.s.prePotential }[sortKey] || ((x, y) => 0);
   rows.sort(sorter).forEach((r) => { flat.push(r); r.kids.sort(sorter).forEach((k) => flat.push(k)); });
   const th = (label, key) => h('th', { class: 'sortable' + (key === sortKey ? ' on' : ''), onclick: () => setParam('sort', key) }, label, key === sortKey ? ' ▼' : '');
 
@@ -97,7 +97,7 @@ function overview(a, s) {
       kpi('Saúde', `${s.score}`, HEALTH_LABEL[s.level], s.level),
       kpi('Último contato', s.lastContact ? fmt.rel(s.lastContact) : 'nunca', `cadência: ${s.cad.contact} dias`, s.dContact == null || s.dContact > s.cad.contact ? 'warn' : ''),
       kpi('Última atividade técnica', s.lastTech ? fmt.rel(s.lastTech) : 'nunca', `meta: ${s.cad.tech} dias`, s.dTech == null || s.dTech > s.cad.tech ? 'warn' : ''),
-      kpi(`MRP ${fy().replace('FY20', 'FY')}`, fmt.usd(s.mrpFy), s.mrpNext ? `próximo em aberto: ${s.mrpNext.period.replace('FY20', 'FY').replace('-T', ' Q')} · ${fmt.usd(s.mrpNextOpen)}` : (s.mrp.length ? 'nenhum MRP em aberto' : 'sem MRP cadastrado')),
+      kpi(`MRP ${fy().replace('FY20', 'FY')}`, fmt.usd(s.mrpFy), s.mrpNext ? `próximo em aberto: ${(s.mrpNext.period || '').replace('FY20', 'FY').replace('-T', ' Q')} · ${fmt.usd(s.mrpNextOpen)}` : (s.mrp.length ? 'nenhum MRP em aberto' : 'sem MRP cadastrado')),
       kpi('Pré-pipeline', fmt.usd(s.prePotential), `${s.pre.length} iniciativa(s) abertas`),
       kpi('Próxima ação', fmt.date(s.nextAction.date), s.nextAction.label, s.nextAction.date < today() ? 'risk' : ''),
     ),
@@ -312,7 +312,7 @@ export function licenseCols(showAcc = false) {
 export function mrpCols(showAcc = false) {
   return [
     showAcc ? { label: 'Conta', sort: (m) => accNameOf(m.accountId), render: (m) => h('b', null, accPath(m.accountId)) } : null,
-    { label: 'Trimestre', key: 'period', render: (m) => m.period.replace('FY20', 'FY').replace('-T', ' · Q') },
+    { label: 'Trimestre', key: 'period', render: (m) => (m.period || '').replace('FY20', 'FY').replace('-T', ' · Q') },
     { label: 'MRP', key: 'value', cls: 'num', sort: (m) => Number(m.value) || 0, render: (m) => fmt.usdFull(m.value) },
     { label: 'Renovado', key: 'renewed', cls: 'num', sort: (m) => Number(m.renewed) || 0, render: (m) => (m.renewed != null && m.renewed !== '' ? fmt.usdFull(m.renewed) : '—') },
     { label: 'Status', key: 'status', render: (m) => badge(m.status || 'Aberto', { Renovado: 'ok', 'Renovado parcial': 'warn', Perdido: 'risk', Aberto: 'info' }[m.status || 'Aberto']) },
@@ -337,7 +337,7 @@ function licensesTab(a, s) {
   const nExp = db.licenses.filter((l) => ids.has(l.accountId) && l.status === 'Expirada').length;
   const mrp = db.mrp.filter((m) => ids.has(m.accountId));
   const sales = db.sales.filter((x) => ids.has(x.accountId));
-  const fyKey = (d) => { const fe = db.settings.fyEndMonth; const [y, m] = d.split('-').map(Number); return 'FY' + String(m > fe ? y + 1 : y).slice(2); };
+  const fyKey = (d) => { const fe = db.settings.fyEndMonth; const [y, m] = String(d || '').split('-').map(Number); return 'FY' + String(m > fe ? y + 1 : y).slice(2); };
   const byFy = {};
   sales.forEach((x) => { const k = fyKey(x.date); byFy[k] = byFy[k] || { NB: 0, RR: 0 }; if (x.type !== 'Compliance') byFy[k][x.type] += Number(x.value) || 0; });
   const many = ids.size > 1;
@@ -448,7 +448,7 @@ export function timeline(a) {
     ...db.engagements.filter(m).filter((e) => e.status === 'Realizada').map((e) => ({ date: e.date, kind: e.type, icon: '★', title: e.title, sub: e.outcome || e.objective || '', open: () => openForm('engagements', e) })),
     ...db.trainings.filter(m).map((t) => ({ date: t.startDate, kind: 'Treinamento', icon: '🎓', title: t.course, sub: `${t.platform || ''} · ${t.status || ''}`, open: () => openForm('trainings', t) })),
     ...db.trials.filter(m).map((p) => ({ date: p.startDate, kind: p.kind, icon: '🔑', title: p.products, sub: `${p.status} · até ${fmt.date(p.endDate)}`, open: () => openForm('trials', p) })),
-  ].filter((x) => x.date).sort((x, y) => y.date.localeCompare(x.date));
+  ].filter((x) => x.date).sort((x, y) => (y.date || '').localeCompare(x.date));
 }
 function timelineList(items) {
   if (!items.length) return h('div', { class: 'empty' }, 'Nenhum registro ainda. Use “Registrar interação”.');

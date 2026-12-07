@@ -30,7 +30,7 @@ function filters(params) {
 function board(params) {
   const all = filtered(params);
   const open = all.filter(isOpenPre);
-  const ready = open.filter((p) => p.stage.startsWith('6'));
+  const ready = open.filter((p) => (p.stage || '').startsWith('6'));
   const sum = (arr) => arr.reduce((s, p) => s + (Number(p.potential) || 0), 0);
   const inSf = all.filter((p) => p.stage === '✓ No Salesforce');
   const stages = ENUMS.preStage.filter((s) => !['Pausado', 'Descartado'].includes(s));
@@ -74,7 +74,7 @@ function list(params) {
 function whitespace() {
   const db = store.db;
   const tops = db.accounts.filter((a) => a.status !== 'Saiu da carteira' && (!a.parentId || !db.accounts.some((x) => x.id === a.parentId)))
-    .sort((a, b) => (a.segmentGroup || '').localeCompare(b.segmentGroup || '') || a.name.localeCompare(b.name, 'pt-BR'));
+    .sort((a, b) => (a.segmentGroup || '').localeCompare(b.segmentGroup || '') || (a.name || '').localeCompare(b.name, 'pt-BR'));
   const rows = [];
   tops.forEach((a) => {
     rows.push({ label: a.name, href: `#/account/${a.id}?tab=pre`, row: whitespaceRow(a), onCycle: (k) => cycleWs('accounts', a, k) });
@@ -85,8 +85,8 @@ function whitespace() {
 
 function research() {
   const db = store.db;
-  const accs = db.accounts.filter((a) => a.status !== 'Saiu da carteira').sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-  const q = (a, extra) => encodeURIComponent(`"${a.name.replace(/\s*[-–(].*$/, '')}" ${extra}`);
+  const accs = db.accounts.filter((a) => a.status !== 'Saiu da carteira').sort((a, b) => (a.name || '').localeCompare(b.name, 'pt-BR'));
+  const q = (a, extra) => encodeURIComponent(`"${(a.name || '').replace(/\s*[-–(].*$/, '')}" ${extra}`);
   return section('Atalhos de pesquisa por conta', h('small', { class: 'muted' }, 'notícias, editais, pessoas e vagas — registre o que achar como iniciativa'),
     h('ul', { class: 'list compact' }, accs.map((a) => h('li', null,
       h('div', { class: 'li-main' }, h('b', null, a.name), h('small', null, [a.segment, a.city].filter(Boolean).join(' · '))),
