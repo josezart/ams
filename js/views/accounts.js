@@ -6,6 +6,7 @@ import { D, PEN } from '../domain.js';
 import { fmt, today, daysBetween } from '../util.js';
 import { go, setParam, quickLog, quickTask, reportText } from '../main.js';
 import { miniMap } from './map.js';
+import { accountReferrals } from './referrals.js';
 
 const accNameOf = (id) => get('accounts', id)?.name || '—';
 const accLink = (id) => h('a', { href: `#/account/${id}`, class: 'link' }, accPath(id));
@@ -512,6 +513,7 @@ function technicalTab(a) {
     section('Atividades técnicas', h('small', { class: 'muted' }, `${acts.filter((t) => t.status === 'Realizada').length} realizadas · ${acts.reduce((t, x) => t + (Number(x.hours) || 0), 0)} h`), table(acts, techCols(many), { onRow: (t) => openForm('techActivities', t), sort: { key: 'date', dir: -1 }, empty: 'Nenhuma atividade técnica registrada.' })),
     section(D.trials, null, table(by('trials'), poolCols(many), { onRow: (p) => openForm('trials', p), empty: 'Nenhuma licença temporária registrada.' })),
     section(D.trainingsSection, null, table(by('trainings'), trainingCols(many), { onRow: (t) => openForm('trainings', t), empty: 'Nenhum treinamento ou acesso registrado.' })),
+    accountReferrals(a, ids),
   );
 }
 

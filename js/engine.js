@@ -1,7 +1,7 @@
 // Regras de negócio: saúde das contas, prioridades sugeridas, whitespace, metas e métricas.
 import { store } from './store.js';
 import { FAMILIES, SALES_CATEGORIES, OPEN_PRE, SOLUTION_HINTS, ENUMS } from './schema.js';
-import { D } from './domain.js';
+import { D, FEE } from './domain.js';
 import { today, daysBetween, addDays, maxDate, minDate, weekStart, periodBounds, currentPeriods, inRange, norm, fyOf, fyQuarterOf } from './util.js';
 
 const TIER_BONUS = { 'Estratégica': 15, 'Chave': 8, 'SMB': 0 };
@@ -148,6 +148,32 @@ const fmtUsd = (v) => '$' + Math.round((v || 0) / 1000) + 'k';
 
 export const HEALTH_LABEL = { ok: 'Saudável', warn: 'Atenção', risk: 'Risco', na: '—' };
 export const HEAT_LABEL = { hot: 'Quente', warm: 'Morna', cold: 'Fria' };
+
+// ---------- Vendas de capacitação (comissão) ----------
+export const REF_OPEN = (r) => !['Validado (pago)', 'Perdido'].includes(r.stage);
+// Comissão desta venda para você: manual > tabela por inscrição > faixa por valor; dividida entre os participantes.
+export function referralFee(r) {
+  const shares = Math.max(1, Number(r.shares) || 1);
+  if (r.stage === 'Perdido') return { fee: 0, rule: 'perdida' };
+  if (r.feeOverride !== '' && r.feeOverride != null && !isNaN(Number(r.feeOverride))) return { fee: Number(r.feeOverride), rule: 'manual' };
+  const value = Number(r.value) || 0;
+  const unit = FEE.perUnit[r.type];
+  if (unit != null) return { fee: (unit * Math.max(1, Number(r.qty) || 1)) / shares, rule: 'tabela' };
+  const tiers = FEE.tiers[r.type];
+  if (tiers && value > 0) {
+    const t = tiers.find(([max]) => max == null || value <= max);
+    if (t) return { fee: t[1] / shares, rule: 'faixa' };
+  }
+  if (r.value !== '' && r.value != null && value === 0) return { fee: 0, rule: 'gratuito' };
+  return { fee: null, rule: 'sem regra' };
+}
+// Mês de pagamento: mês seguinte ao fim do trimestre fiscal da validação
+export function referralPayMonth(r) {
+  if (!r.validatedDate) return null;
+  const fe = store.db.settings.fyEndMonth;
+  const end = periodBounds(`FY${fyOf(r.validatedDate, fe)}-T${fyQuarterOf(r.validatedDate, fe)}`, fe).end;
+  return addDays(end, 1).slice(0, 7);
+}
 
 // ---------- Profundidade do mapa da conta ----------
 const LIGHT_TYPES = ['Departamento', 'Seção / laboratório', 'Planta / site', 'Programa / projeto'];
@@ -366,6 +392,20 @@ export function suggestions() {
     if (client && a.tier !== 'SMB' && s.cad && (s.dTech === null || s.dTech > s.cad.tech)) {
       add({ key: 'tech:' + a.id, title: `Agendar atividade técnica · ${a.name}`, accountId: a.id, category: 'Técnica (com time)', reason: s.dTech === null ? 'Nenhuma atividade técnica registrada' : `Última atividade técnica há ${s.dTech} dias`, score: 42 + tb(a) });
     }
+  });
+
+  // Vendas de capacitação: registrar no Salesforce (condição para a comissão) e não deixar esfriar
+  (db.referrals || []).forEach((r) => {
+    const a = accs[r.accountId];
+    if (!a || r.stage === 'Perdido') return;
+    const base = { accountId: a.id, category: 'Pré-pipeline' };
+    const advanced = ['Proposta enviada', 'Negociação', 'Matrícula confirmada', 'Validado (pago)'].includes(r.stage);
+    if (advanced && !r.sfLogged) add({ ...base, key: 'ref-sf:' + r.id, title: `Incluir no Salesforce: ${r.title || r.type} · ${a.name}`, reason: `Opportunity, quote e payment, para a ${D.feeLabel.toLowerCase()} ser reconhecida`, score: 68 + tb(a) });
+    if (!REF_OPEN(r)) return;
+    const idle = daysBetween((r.updatedAt || r.createdAt || ref).slice(0, 10), ref);
+    const late = r.expectedDate && r.expectedDate < ref;
+    if (['Proposta enviada', 'Negociação'].includes(r.stage) && (late || idle >= 14))
+      add({ ...base, key: 'ref-fu:' + r.id + ':' + (late ? r.expectedDate : Math.floor(idle / 14)), title: `Follow-up: ${r.title || r.type} · ${a.name}`, reason: `${r.stage}${late ? ` · previsão era ${br(r.expectedDate)}` : ` · sem atualização há ${idle} dias`}${r.value ? ' · R$ ' + Number(r.value).toLocaleString('pt-BR') : ''}`, score: 60 + tb(a) });
   });
 
   const h = db.settings.prospectingHoursWeek || 0;

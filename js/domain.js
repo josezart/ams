@@ -36,12 +36,19 @@ const NEUTRAL = {
   qFunding: 'edital OR licitação OR projeto',
   qFundingPre: 'edital OR BNDES projeto',
   pillarAll: 'Todos os pilares',
+  refTab: 'Capacitação',
+  refSection: 'Vendas de capacitação',
+  refAdd: 'Venda de capacitação',
+  feeLabel: 'Comissão',
+  feeNote: '',
   mapPrefixes: ['dep', 'sec'],
 };
 export const D = { ...NEUTRAL };
 export const domainState = { loaded: false, at: '' };
 
 // Índices das listas usados pela lógica (valores vêm do pacote)
+// Regras de comissão: { perUnit: { tipo: valor por inscrição }, tiers: { tipo: [[até, valor], …, [null, valor]] } }
+export const FEE = { perUnit: {}, tiers: {} };
 export const PEN = { uses: 0, partial: 1, competitor: 2, none: 3, unknown: 4 };
 
 const originals = new Map(); // guarda rótulos originais para reaplicar sem acumular
@@ -77,6 +84,8 @@ export function applyDomain(pack) {
   }
   for (const [k, v] of Object.entries(pack.entities || {})) if (ENTITIES[k]) Object.assign(ENTITIES[k], v);
   for (const [k, v] of Object.entries(pack.defaults || {})) if (DEFAULTS[k]) Object.assign(DEFAULTS[k], v);
+  FEE.perUnit = pack.feeRules?.perUnit || {};
+  FEE.tiers = pack.feeRules?.tiers || {};
   domainState.loaded = true;
   domainState.at = pack.at || '';
   return true;

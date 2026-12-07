@@ -17,7 +17,7 @@ try {
     }
   }
 } catch {}
-export const COLLECTIONS = ['accounts', 'units', 'contacts', 'licenses', 'mrp', 'sales', 'prospects', 'interactions', 'techActivities', 'trials', 'trainings', 'engagements', 'tasks', 'quotas', 'plans'];
+export const COLLECTIONS = ['accounts', 'units', 'contacts', 'licenses', 'mrp', 'sales', 'prospects', 'interactions', 'techActivities', 'trials', 'trainings', 'engagements', 'tasks', 'quotas', 'plans', 'referrals'];
 let activePack = null; // pacote de configuração em uso (vem de db.domain)
 export function activateDomain(db = store.db) {
   if (db?.domain) {
@@ -510,7 +510,7 @@ export function remove(c, id) {
   }
   if (c === 'units') {
     store.db.units.forEach((u) => u.parentUnitId === id && touchRec(u, 'parentUnitId'));
-    ['contacts', 'licenses', 'prospects', 'interactions', 'techActivities', 'trials', 'trainings', 'engagements'].forEach((k) => store.db[k].forEach((r) => r.unitId === id && touchRec(r, 'unitId')));
+    ['contacts', 'licenses', 'prospects', 'interactions', 'techActivities', 'trials', 'trainings', 'engagements', 'referrals'].forEach((k) => store.db[k].forEach((r) => r.unitId === id && touchRec(r, 'unitId')));
   }
   save();
 }
@@ -544,7 +544,20 @@ export async function openVersion(sha, password) {
 // Pacote de configuração (vocabulário, listas e catálogo): fica dentro do cofre criptografado.
 export function importDomain(pack) {
   if (!pack || pack.kind !== 'ams-domain') throw new Error('Arquivo de configuração inválido');
-  const { kind, ...rest } = pack;
+  const { kind, patch: isPatch, ...rest } = pack;
+  if (isPatch) {
+    // Complemento: acrescenta ao pacote atual sem substituí-lo
+    const cur = store.db.domain;
+    if (!cur) throw new Error('Importe primeiro o arquivo de configuração principal');
+    const out = { ...cur };
+    for (const [k, v] of Object.entries(rest)) {
+      out[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...(cur[k] || {}), ...v } : v;
+    }
+    store.db.domain = { ...out, at: new Date().toISOString() };
+    activateDomain();
+    save();
+    return;
+  }
   store.db.domain = { ...rest, at: new Date().toISOString() };
   activateDomain();
   save();

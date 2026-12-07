@@ -446,3 +446,4 @@ body.task-dragging .kanban .col.drop-over { outline-color: var(--accent); backgr
 .heat.cold { background: #e0ecfb; color: #2a5aa6; }
 .task-meta .cal-btn { margin-left: auto; font-size: 13px; padding: 0 4px; opacity: .65; }
 .task-meta .cal-btn:hover { opacity: 1; }
+.alert.info { background: #e8f0fd; color: #1e3a6e; }

@@ -6,15 +6,16 @@ import { today, daysBetween, fmt } from '../util.js';
 import { setParam } from '../main.js';
 import { preCols, meddicBar, wsMatrix, cycleWs } from './accounts.js';
 import { D } from '../domain.js';
+import { referralsTab } from './referrals.js';
 
 export default function prepipelineView({ params }) {
   const tab = params.tab || 'board';
   return h('div', { class: 'page' },
     h('div', { class: 'page-head' },
       h('div', null, h('h1', null, 'Pré-pipeline'), h('p', { class: 'muted' }, 'Tudo o que vem antes de virar oportunidade no Salesforce: hipóteses, whitespaces, sementes e qualificação.')),
-      h('div', { class: 'actions' }, btn('＋ Iniciativa', () => openForm('prospects', {}), 'primary'))),
-    tabs([['board', 'Quadro por estágio'], ['list', 'Lista'], ['whitespace', 'Whitespace da carteira'], ['research', 'Pesquisa de fora para dentro']], tab, (k) => setParam('tab', k)),
-    tab === 'whitespace' ? whitespace() : tab === 'research' ? research() : tab === 'list' ? list(params) : board(params),
+      h('div', { class: 'actions' }, btn('＋ ' + D.refAdd, () => openForm('referrals', {})), btn('＋ Iniciativa', () => openForm('prospects', {}), 'primary'))),
+    tabs([['board', 'Quadro por estágio'], ['list', 'Lista'], ['whitespace', 'Whitespace da carteira'], ['research', 'Pesquisa de fora para dentro'], ['referrals', D.refTab]], tab, (k) => setParam('tab', k)),
+    tab === 'referrals' ? referralsTab(params) : tab === 'whitespace' ? whitespace() : tab === 'research' ? research() : tab === 'list' ? list(params) : board(params),
   );
 }
 
