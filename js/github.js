@@ -54,6 +54,21 @@ export async function pullVault(g) {
   return JSON.parse(await r.text());
 }
 
+// Histórico de versões do cofre (cada envio é um commit no repositório de dados)
+export async function listVersions(g, n = 40) {
+  const path = (g.path || 'data/vault.json').replace(/^\/+/, '');
+  const url = `https://api.github.com/repos/${encodeURIComponent(g.owner)}/${encodeURIComponent(g.repo)}/commits?path=${encodeURIComponent(path)}&sha=${encodeURIComponent(g.branch || 'main')}&per_page=${n}`;
+  const r = await fetch(url, { headers: headers(g), cache: 'no-store' });
+  if (r.status === 401) throw new Error('Token do GitHub inválido ou expirado');
+  if (!r.ok) throw new Error(`GitHub respondeu ${r.status}`);
+  return (await r.json()).map((c) => ({ sha: c.sha, date: c.commit?.committer?.date || c.commit?.author?.date }));
+}
+export async function pullVaultAt(g, sha) {
+  const r = await fetch(`${api(g)}?ref=${encodeURIComponent(sha)}`, { headers: headers(g, { Accept: 'application/vnd.github.raw+json' }), cache: 'no-store' });
+  if (!r.ok) throw new Error(`GitHub respondeu ${r.status}`);
+  return JSON.parse(await r.text());
+}
+
 export async function testConnection(g) {
   const r = await fetch(`https://api.github.com/repos/${encodeURIComponent(g.owner)}/${encodeURIComponent(g.repo)}`, { headers: headers(g) });
   if (r.status === 401) throw new Error('Token inválido');

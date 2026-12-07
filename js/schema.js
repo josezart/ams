@@ -93,6 +93,7 @@ export const FIELDS = {
     { key: 'lng', label: 'Longitude', type: 'number', step: 'any' },
     S('Estratégia'),
     { key: 'tam', label: 'Technical Account Manager', type: 'team' },
+    { key: 'target', label: 'Alvo do trimestre (prospecção)', type: 'check', hint: 'Para prospects e clientes inativos: só as contas-alvo têm cadência de contato e lembretes de rotina' },
     { key: 'growthMotor', label: 'Motor de crescimento principal', type: 'select', options: ENUMS.growthMotor },
     { key: 'drivers', label: 'Iniciativas e eventos motivadores do cliente', type: 'textarea', wide: true, hint: 'Ex.: novo centro de P&D, novo contrato, financiamento, meta de crescimento' },
     { key: 'strategy', label: 'Estratégia da conta', type: 'textarea', wide: true },

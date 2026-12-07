@@ -71,9 +71,25 @@ export function confirmBox(msg, okLabel = 'Confirmar') {
   });
 }
 
+// ---------- Google Agenda (sem integração: abre o evento já preenchido) ----------
+// date = 'aaaa-mm-dd'; começa às 09:00 do fuso do navegador (ajustável na tela do Google antes de salvar).
+export function calendarUrl({ title, date, minutes = 60, details = '' }) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const [y, m, d] = String(date).split('-').map(Number);
+  const start = new Date(y, m - 1, d, 9, 0);
+  const end = new Date(start.getTime() + Math.max(15, Number(minutes) || 60) * 60000);
+  const fmtD = (x) => `${x.getFullYear()}${pad(x.getMonth() + 1)}${pad(x.getDate())}T${pad(x.getHours())}${pad(x.getMinutes())}00`;
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: title, dates: `${fmtD(start)}/${fmtD(end)}`, details, ctz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo' });
+  return 'https://calendar.google.com/calendar/render?' + q.toString();
+}
+
 // ---------- Badges ----------
 export const badge = (text, cls = '') => h('span', { class: 'badge ' + cls }, text);
 export function healthBadge(st) {
+  if (st.heat) {
+    const lbl = { hot: 'Quente', warm: 'Morna', cold: 'Fria' }[st.heat];
+    return h('span', { class: 'heat ' + st.heat, title: (st.heatReasons.length ? st.heatReasons.map((r) => '• ' + r).join('\n') : 'Sem sinais ainda') + (st.target ? '\n★ Alvo do trimestre (com cadência)' : '\nFora do alvo: sem cadência nem cobranças de rotina') }, st.target ? '★ ' : '', lbl);
+  }
   if (st.level === 'na') return badge(st.reactive ? 'reativo' : '—', 'muted');
   return h('span', { class: 'health ' + st.level, title: st.reasons.map((r) => '• ' + r.t).join('\n') || 'Tudo em dia' }, h('b', null, st.score), ' ', { ok: 'Saudável', warn: 'Atenção', risk: 'Risco' }[st.level]);
 }

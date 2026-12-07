@@ -1,6 +1,6 @@
 import { store, all, get, patch, upsert } from '../store.js';
 import { h, table, openForm, healthBadge, badge, stageBadge, engagementDots, tabs, section, btn, kpi, copyText, dueBadge, toast, unitLabel } from '../ui.js';
-import { accountStats, whitespaceRow, unitWhitespace, contactName, unitName, meddicScore, HEALTH_LABEL, childrenOf, familyIds, accPath, suggestSolutions, quarterKey, isOpenPre, isLight, unitInherited, unitTriggers } from '../engine.js';
+import { accountStats, whitespaceRow, unitWhitespace, contactName, unitName, meddicScore, HEALTH_LABEL, HEAT_LABEL, childrenOf, familyIds, accPath, suggestSolutions, quarterKey, isOpenPre, isLight, unitInherited, unitTriggers } from '../engine.js';
 import { FAMILIES, CORE_FAMILIES, ENUMS } from '../schema.js';
 import { D, PEN } from '../domain.js';
 import { fmt, today, daysBetween } from '../util.js';
@@ -40,14 +40,14 @@ export function accountsView({ params }) {
     ),
     section(`${flat.length} contas`, h('small', { class: 'muted' }, 'subcontas aparecem recuadas abaixo da conta-mãe; MRP e potencial da conta-mãe incluem as subcontas'),
       h('div', { class: 'table-wrap' }, h('table', { class: 'tbl' },
-        h('thead', null, h('tr', null, th('Conta', 'name'), h('th', null, 'Classif.'), h('th', null, 'Status'), th('Saúde', 'health'), h('th', null, 'Último contato'), h('th', null, 'Próxima ação'), th(`MRP ${fy().replace('FY20', 'FY')}`, 'mrp'), th('Pré-pipeline', 'pre'))),
+        h('thead', null, h('tr', null, th('Conta', 'name'), h('th', null, 'Classif.'), h('th', null, 'Status'), th('Saúde / aquec.', 'health'), h('th', null, 'Último contato'), h('th', null, 'Próxima ação'), th(`MRP ${fy().replace('FY20', 'FY')}`, 'mrp'), th('Pré-pipeline', 'pre'))),
         h('tbody', null, flat.map((r) => h('tr', { class: 'click' + (r.child ? ' child' : ''), onclick: () => go('#/account/' + r.a.id) },
           h('td', null, h('div', { class: r.child ? 'indent' : '' }, h('b', null, (r.child ? '↳ ' : '') + r.a.name), h('small', { class: 'block muted' }, [r.a.sfName && r.a.sfName !== r.a.name ? r.a.sfName : null, r.a.vendorNo && '#' + r.a.vendorNo, r.a.city].filter(Boolean).join(' · ')))),
           h('td', null, badge(r.a.tier || '—', r.a.tier === 'Estratégica' ? 'accent' : '')),
           h('td', null, r.a.status),
           h('td', null, healthBadge(r.s)),
           h('td', null, r.s.lastContact ? h('span', null, fmt.date(r.s.lastContact), h('small', { class: 'block muted' }, fmt.rel(r.s.lastContact))) : h('span', { class: 'muted' }, 'nunca')),
-          h('td', null, r.a.status === 'Saiu da carteira' || r.a.reactive ? '—' : h('span', null, r.s.nextAction.label, ' ', dueBadge(r.s.nextAction.date))),
+          h('td', null, r.a.status === 'Saiu da carteira' || r.a.reactive || !r.s.nextAction ? '—' : h('span', null, r.s.nextAction.label, ' ', dueBadge(r.s.nextAction.date))),
           h('td', { class: 'num' }, r.s.mrpFy ? fmt.usd(r.s.mrpFy) : '—'),
           h('td', { class: 'num' }, r.s.pre.length ? h('span', null, fmt.usd(r.s.prePotential), h('small', { class: 'block muted' }, `${r.s.pre.length} iniciativa(s)`)) : '—'),
         ))),
@@ -94,17 +94,19 @@ function overview(a, s) {
   const recent = timeline(a).slice(0, 6);
   return h('div', null,
     h('div', { class: 'kpis small' },
-      kpi('Saúde', `${s.score}`, HEALTH_LABEL[s.level], s.level),
-      kpi('Último contato', s.lastContact ? fmt.rel(s.lastContact) : 'nunca', `cadência: ${s.cad.contact} dias`, s.dContact == null || s.dContact > s.cad.contact ? 'warn' : ''),
-      kpi('Última atividade técnica', s.lastTech ? fmt.rel(s.lastTech) : 'nunca', `meta: ${s.cad.tech} dias`, s.dTech == null || s.dTech > s.cad.tech ? 'warn' : ''),
+      s.heat
+        ? kpi('Aquecimento', HEAT_LABEL[s.heat] + (s.target ? ' ★' : ''), s.heatReasons.slice(0, 2).join(' · ') || 'sem sinais ainda', { hot: 'ok', warm: 'warn', cold: '' }[s.heat])
+        : kpi('Saúde', `${s.score}`, HEALTH_LABEL[s.level], s.level),
+      kpi('Último contato', s.lastContact ? fmt.rel(s.lastContact) : 'nunca', s.cad ? `cadência: ${s.cad.contact} dias` : 'sem cadência (não é alvo do trimestre)', s.cad && (s.dContact == null || s.dContact > s.cad.contact) ? 'warn' : ''),
+      s.isClient ? kpi('Última atividade técnica', s.lastTech ? fmt.rel(s.lastTech) : 'nunca', `meta: ${s.cad.tech} dias`, s.dTech == null || s.dTech > s.cad.tech ? 'warn' : '') : kpi('Última atividade técnica', s.lastTech ? fmt.rel(s.lastTech) : 'nunca', 'sem meta para não clientes'),
       kpi(`MRP ${fy().replace('FY20', 'FY')}`, fmt.usd(s.mrpFy), s.mrpNext ? `próximo em aberto: ${(s.mrpNext.period || '').replace('FY20', 'FY').replace('-T', ' Q')} · ${fmt.usd(s.mrpNextOpen)}` : (s.mrp.length ? 'nenhum MRP em aberto' : 'sem MRP cadastrado')),
       kpi('Pré-pipeline', fmt.usd(s.prePotential), `${s.pre.length} iniciativa(s) abertas`),
-      kpi('Próxima ação', fmt.date(s.nextAction.date), s.nextAction.label, s.nextAction.date < today() ? 'risk' : ''),
+      s.nextAction ? kpi('Próxima ação', fmt.date(s.nextAction.date), s.nextAction.label, s.nextAction.date < today() ? 'risk' : '') : kpi('Próxima ação', '—', 'nada agendado'),
     ),
     kids.length ? section(`Subcontas (${kids.length})`, btn('＋ Subconta', () => openForm('accounts', { parentId: a.id, tier: a.tier, segmentGroup: a.segmentGroup, segment: a.segment }), 'small'),
       table(kids.map((k) => ({ k, s: accountStats(k) })), [
         { label: 'Subconta', sort: (r) => r.k.name, render: (r) => h('div', null, h('b', null, r.k.name), h('small', { class: 'block muted' }, [r.k.vendorNo && '#' + r.k.vendorNo, r.k.status].filter(Boolean).join(' · '))) },
-        { label: 'Saúde', sort: (r) => r.s.score, render: (r) => healthBadge(r.s) },
+        { label: 'Saúde / aquec.', sort: (r) => r.s.score, render: (r) => healthBadge(r.s) },
         { label: 'Último contato', sort: (r) => r.s.lastContact || '', render: (r) => fmt.date(r.s.lastContact) },
         { label: 'MRP FY', sort: (r) => r.s.mrpFy, cls: 'num', render: (r) => (r.s.mrpFy ? fmt.usd(r.s.mrpFy) : '—') },
         { label: 'Licenças ativas', sort: (r) => r.s.lic.length, cls: 'num', render: (r) => r.s.lic.length || '—' },
@@ -525,7 +527,7 @@ function briefing(a, s) {
   s.lic.forEach((l) => (licSum[l.product] = (licSum[l.product] || 0) + (Number(l.qty) || 1)));
   const text = [
     `BRIEFING — ${a.name} (${fmt.date(today())})`,
-    `${a.tier || ''} · ${a.status || ''} · ${D.vendorNoShort} #${a.vendorNo || '—'} · Saúde ${s.score} (${HEALTH_LABEL[s.level]})`,
+    `${a.tier || ''} · ${a.status || ''} · ${D.vendorNoShort} #${a.vendorNo || '—'} · ${s.heat ? `Aquecimento: ${HEAT_LABEL[s.heat]}${s.target ? ' (alvo do trimestre)' : ''}` : `Saúde ${s.score} (${HEALTH_LABEL[s.level]})`}`,
     a.drivers ? `Eventos motivadores: ${a.drivers}` : '',
     a.strategy ? `Estratégia: ${a.strategy}` : '',
     '',

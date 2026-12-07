@@ -48,6 +48,7 @@ export function defaultSettings() {
       'Estratégica': { contact: 14, tech: 45 },
       'Chave': { contact: 30, tech: 90 },
       'SMB': { contact: 45, tech: 120 },
+      'Alvo': { contact: 30, tech: 0 },
     },
     team: [],
     github: { owner: '', repo: '', branch: 'main', path: 'data/vault.json', token: '', autoSync: true },
@@ -524,6 +525,21 @@ export function exportJson() {
   const copy = JSON.parse(JSON.stringify(store.db));
   copy.settings.github = { ...copy.settings.github, token: '' }; // nunca exporta o token
   return JSON.stringify(copy, null, 2);
+}
+// Versões anteriores (histórico do repositório de dados)
+export const listVersions = () => gh.listVersions(store.db.settings.github);
+export async function openVersion(sha, password) {
+  const v = await gh.pullVaultAt(store.db.settings.github, sha);
+  try {
+    return normalizeDb(await decryptWithKey(v, store.keyCtx));
+  } catch {
+    if (!password) throw new Error('OUTRA_SENHA');
+    try {
+      return normalizeDb((await decryptWithPassword(v, password)).data);
+    } catch {
+      throw new Error('Senha incorreta para esta versão');
+    }
+  }
 }
 // Pacote de configuração (vocabulário, listas e catálogo): fica dentro do cofre criptografado.
 export function importDomain(pack) {

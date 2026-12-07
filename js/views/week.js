@@ -1,5 +1,5 @@
 import { store, all, upsert, patch, setSettings, save } from '../store.js';
-import { h, section, btn, badge, openForm, kpi, toast, dueBadge, accountOptions } from '../ui.js';
+import { h, section, btn, badge, openForm, kpi, toast, dueBadge, accountOptions, calendarUrl } from '../ui.js';
 import { suggestions, accName } from '../engine.js';
 import { ENUMS, SALES_CATEGORIES, WEEK_REVIEW } from '../schema.js';
 import { fmt, today, addDays, weekStart } from '../util.js';
@@ -67,6 +67,12 @@ export default function weekView({ params }) {
       t.due ? dueBadge(t.due) : null,
       t.estMin ? h('small', { class: 'muted' }, `${Math.round(t.estMin / 6) / 10} h`) : null,
       isCarry ? badge('da semana ' + fmt.dateShort(t.week), 'warn') : null,
+      t.status !== 'Feito' ? h('button', { class: 'icon-btn cal-btn', title: 'Adicionar à Agenda (bloco de tempo)', onclick: (e) => {
+        e.stopPropagation();
+        const link = location.origin + location.pathname + (t.accountId ? '#/account/' + t.accountId : '#/week');
+        const date = t.due && t.due >= today() ? t.due : today();
+        window.open(calendarUrl({ title: (t.accountId ? `[${accName(t.accountId)}] ` : '') + t.title, date, minutes: t.estMin || 60, details: [t.notes, 'Abrir no AMS: ' + link].filter(Boolean).join('\n\n') }), '_blank', 'noopener');
+      } }, '📅') : null,
     ),
     h('div', { class: 'task-actions' }, ENUMS.taskStatus.filter((s) => s !== t.status && s !== 'Feito').map((s) => h('button', { class: 'btn tiny ghost', onclick: (e) => { e.stopPropagation(); moveTask(t, s, isCarry); } }, '→ ' + s)),
       isCarry ? h('button', { class: 'btn tiny', onclick: (e) => { e.stopPropagation(); patch('tasks', t.id, { week: ws }); } }, 'trazer p/ esta semana') : null),
@@ -129,6 +135,7 @@ export default function weekView({ params }) {
             h('span', { class: 'spacer' }),
             btn('＋ Semana', () => addFromSuggestion(s), 'tiny primary'),
             btn('Adiar 7d', () => dismiss(s, 7), 'tiny ghost'),
+            btn('Não faz sentido agora', () => { dismiss(s, 90); toast('Oculta por 90 dias'); }, 'tiny ghost'),
           )))) : h('div', { class: 'empty' }, 'Sem sugestões no momento.'),
       ) : section('Semana futura/passada', null, h('p', { class: 'muted' }, 'As sugestões automáticas aparecem na semana atual.')),
     ),

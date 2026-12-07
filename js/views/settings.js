@@ -26,7 +26,7 @@ function general() {
   const cad = {};
   const cadRows = Object.entries(st.cadence).map(([tier, c]) => {
     cad[tier] = { contact: h('input', { type: 'number', value: c.contact }), tech: h('input', { type: 'number', value: c.tech }) };
-    return h('tr', null, h('td', null, h('b', null, tier)), h('td', null, cad[tier].contact), h('td', null, cad[tier].tech));
+    return h('tr', null, h('td', null, h('b', null, tier === 'Alvo' ? 'Alvo do trimestre' : tier), tier === 'Alvo' ? h('small', { class: 'block muted' }, 'prospects e inativos marcados como alvo') : null), h('td', null, cad[tier].contact), h('td', null, cad[tier].tech));
   });
   const saveIt = () => {
     const cadence = {};
@@ -96,6 +96,9 @@ function sync() {
           toast(ok ? 'Dados atualizados a partir do GitHub' : S.store.syncError || 'Nada para baixar', ok ? 'ok' : 'warn');
         }, 'ghost')),
     ),
+    section('Versões anteriores', null,
+      h('p', { class: 'muted small' }, 'Cada envio ao GitHub guarda uma versão completa dos dados. Se algo se perder ou for apagado por engano, abra uma versão anterior para conferir, baixar como backup ou restaurar.'),
+      versionsBox()),
     section('Status', null, h('dl', { class: 'dl' },
       h('dt', null, 'Configurado'), h('dd', null, configured(g) ? 'sim' : 'não'),
       h('dt', null, 'Último envio'), h('dd', null, st.lastPush ? fmt.dt(st.lastPush) : '—'),
@@ -103,6 +106,60 @@ function sync() {
       h('dt', null, 'Alterações pendentes desde'), h('dd', null, st.pendingSince ? fmt.dt(st.pendingSince) : '—'),
       h('dt', null, 'Último erro'), h('dd', null, S.store.syncError || '—'))),
   );
+}
+
+function versionsBox() {
+  const box = h('div', null);
+  const COLS = [['accounts', 'Contas'], ['contacts', 'Contatos'], ['interactions', 'Interações'], ['tasks', 'Tarefas'], ['prospects', 'Iniciativas'], ['units', 'Unidades'], ['licenses', 'Licenças']];
+  const show = async (ver, pwd) => {
+    let data;
+    try {
+      data = await S.openVersion(ver.sha, pwd);
+    } catch (e) {
+      if (e.message === 'OUTRA_SENHA') {
+        const p = h('input', { type: 'password', placeholder: 'Senha usada nessa época' });
+        modal('Versão com outra senha', h('div', null, h('p', { class: 'muted' }, 'Esta versão foi gravada com uma senha anterior. Digite-a para abrir.'), p), {
+          actions: [{ label: 'Cancelar', onClick: (c) => c() }, { label: 'Abrir', kind: 'primary', onClick: (c) => { c(); show(ver, p.value); } }],
+        });
+        return;
+      }
+      return toast(e.message, 'err');
+    }
+    const cur = S.store.db;
+    modal(`Versão de ${fmt.dt(ver.date)}`, h('div', null,
+      h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', { class: 'num' }, 'Nesta versão'), h('th', { class: 'num' }, 'Hoje'))),
+        h('tbody', null, COLS.map(([k, l]) => h('tr', null, h('td', null, l), h('td', { class: 'num' }, (data[k] || []).length), h('td', { class: 'num' }, (cur[k] || []).length))))),
+      h('p', { class: 'muted small' }, 'Restaurar substitui todos os dados atuais por esta versão (a versão de hoje continua guardada no histórico e pode ser restaurada depois).')), {
+      wide: true,
+      actions: [
+        { label: 'Fechar', onClick: (c) => c() },
+        { label: 'Baixar como backup (.json)', onClick: () => { const copy = JSON.parse(JSON.stringify(data)); copy.settings.github = { ...copy.settings.github, token: '' }; download(`backup-versao-${String(ver.date).slice(0, 10)}.json`, JSON.stringify(copy, null, 2)); } },
+        { label: 'Restaurar esta versão', kind: 'danger', onClick: async (c) => {
+          if (!(await confirmBox(`Substituir TODOS os dados atuais pela versão de ${fmt.dt(ver.date)}?`, 'Restaurar'))) return;
+          S.importJson(data, 'replace');
+          c();
+          toast('Versão restaurada');
+        } },
+      ],
+    });
+  };
+  const load = async () => {
+    box.innerHTML = '';
+    box.append(h('div', { class: 'muted small' }, 'Carregando…'));
+    try {
+      const vs = await S.listVersions();
+      box.innerHTML = '';
+      if (!vs.length) return box.append(h('div', { class: 'empty small' }, 'Nenhuma versão encontrada.'));
+      box.append(h('ul', { class: 'list compact' }, vs.map((v, i) => h('li', null,
+        h('div', { class: 'li-main' }, h('b', null, fmt.dt(v.date)), i === 0 ? h('small', null, 'mais recente') : null),
+        btn('Abrir', () => show(v), 'tiny ghost')))));
+    } catch (e) {
+      box.innerHTML = '';
+      box.append(h('div', { class: 'alert warn' }, e.message));
+    }
+  };
+  box.append(btn('Ver versões salvas', load, 'small'));
+  return box;
 }
 
 function security() {

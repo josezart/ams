@@ -37,8 +37,11 @@ export function shiftQuarter(key, n) {
   return `FY${fy}-T${q}`;
 }
 
+export const isClientAcc = (acc) => CLIENT.includes(acc?.status);
+// Prospects e clientes inativos só têm cadência quando marcados como "alvo do trimestre".
 export function cadenceFor(acc) {
   const c = store.db.settings.cadence;
+  if (!isClientAcc(acc)) return acc.target ? (c['Alvo'] || { contact: 30, tech: 0 }) : null;
   return c[acc.tier] || c['SMB'] || { contact: 30, tech: 90 };
 }
 
@@ -89,8 +92,9 @@ function computeStats(acc) {
 
   const reasons = [];
   let score = 100;
-  const skip = acc.status === 'Saiu da carteira' || acc.reactive;
   const isClient = CLIENT.includes(acc.status);
+  // Saúde só para clientes; prospects e inativos recebem nível de aquecimento.
+  const skip = acc.status === 'Saiu da carteira' || acc.reactive || !isClient;
   const dContact = lastContact ? daysBetween(lastContact, ref) : null;
   const dTech = lastTech ? daysBetween(lastTech, ref) : null;
   const pen = (w, t) => { score -= w; reasons.push({ t, w }); };
@@ -115,18 +119,35 @@ function computeStats(acc) {
   score = Math.max(0, Math.min(100, score));
   const level = skip ? 'na' : score >= 75 ? 'ok' : score >= 50 ? 'warn' : 'risk';
 
-  const contactDue = lastContact ? addDays(lastContact, cad.contact) : ref;
+  // Aquecimento (prospects e inativos): relacionamento e sinais de oportunidade
+  let heat = null;
+  const heatReasons = [];
+  if (!isClient && acc.status !== 'Saiu da carteira' && !acc.reactive) {
+    let pts = 0;
+    const plus = (n, t) => { pts += n; heatReasons.push(t); };
+    if (contacts.length >= 3) plus(2, `${contacts.length} contatos mapeados`);
+    else if (contacts.length) plus(1, `${contacts.length} contato(s) mapeado(s)`);
+    if (contacts.some((c) => ['Champion', ...execRoles()].includes(c.role))) plus(1, 'Champion ou decisor identificado');
+    if (dContact !== null && dContact <= 30) plus(2, `Último contato há ${dContact} dias`);
+    else if (dContact !== null && dContact <= 90) plus(1, `Último contato há ${dContact} dias`);
+    if (pre.length) plus(pre.some((p) => Number(String(p.stage || '').charAt(0)) >= 3) ? 2 : 1, `${pre.length} iniciativa(s) aberta(s)`);
+    if (pool.length) plus(1, 'Avaliação em andamento');
+    if (acc.status === 'Cliente inativo' && db.licenses.some((l) => mine(l))) plus(1, 'Já foi cliente (histórico de licenças)');
+    heat = pts >= 5 ? 'hot' : pts >= 2 ? 'warm' : 'cold';
+  }
+
   const fu = minDate(followUps.map((i) => i.followUpDate));
   const preStep = minDate(pre.map((p) => p.nextStepDate));
-  let nextAction = { date: contactDue, label: 'Contato de cadência' };
-  if (fu && fu <= nextAction.date) nextAction = { date: fu, label: 'Follow-up' };
-  if (preStep && preStep <= nextAction.date) nextAction = { date: preStep, label: 'Passo do pré-pipeline' };
+  let nextAction = cad ? { date: lastContact ? addDays(lastContact, cad.contact) : ref, label: 'Contato de cadência' } : null;
+  if (fu && (!nextAction || fu <= nextAction.date)) nextAction = { date: fu, label: 'Follow-up' };
+  if (preStep && (!nextAction || preStep <= nextAction.date)) nextAction = { date: preStep, label: 'Passo do pré-pipeline' };
 
-  return { reactive: !!acc.reactive, score, level, reasons: reasons.sort((a, b) => b.w - a.w), lastContact, lastTech, dContact, dTech, contacts, followUps, overdueFU, lic, nextExpiry, pre, prePotential, pool, units, mrp, mrpNow, mrpNext, mrpNextOpen, mrpFy, execDone, execNext, sales, nextAction, cad, ids };
+  return { heat, heatReasons, target: !!acc.target, isClient, reactive: !!acc.reactive, score, level, reasons: reasons.sort((a, b) => b.w - a.w), lastContact, lastTech, dContact, dTech, contacts, followUps, overdueFU, lic, nextExpiry, pre, prePotential, pool, units, mrp, mrpNow, mrpNext, mrpNextOpen, mrpFy, execDone, execNext, sales, nextAction, cad, ids };
 }
 const fmtUsd = (v) => '$' + Math.round((v || 0) / 1000) + 'k';
 
 export const HEALTH_LABEL = { ok: 'Saudável', warn: 'Atenção', risk: 'Risco', na: '—' };
+export const HEAT_LABEL = { hot: 'Quente', warm: 'Morna', cold: 'Fria' };
 
 // ---------- Profundidade do mapa da conta ----------
 const LIGHT_TYPES = ['Departamento', 'Seção / laboratório', 'Planta / site', 'Programa / projeto'];
@@ -280,11 +301,30 @@ export function suggestions() {
   });
   Object.entries(expGroups).forEach(([k, g]) => add({ key: 'exp:' + k, title: `Licenças expiram · ${g.a.name}`, accountId: g.a.id, category: 'Renovação', reason: `${g.items.length} item(ns) em ${g.d} dias: ${g.items.slice(0, 3).join(', ')}${g.items.length > 3 ? '…' : ''}`, score: 62 + (45 - g.d) / 3 + tb(g.a), due: g.date }));
 
+  // Avaliações: em vez de "converter", mostra o próximo passo do roteiro conforme o que já foi registrado.
   db.trials.forEach((p) => {
     const a = accs[p.accountId];
-    if (!active(a) || !p.endDate || p.status !== 'Ativa') return;
-    const d = daysBetween(ref, p.endDate);
-    if (d <= 21) add({ key: 'pool:' + p.id, title: `Converter avaliação: ${p.products}`, accountId: a.id, prospectId: p.prospectId, category: 'Pré-pipeline', reason: d < 0 ? `${p.kind} terminou há ${-d} dias sem resultado registrado` : `${p.kind} termina em ${d} dias`, score: 74 + tb(a), due: p.endDate });
+    if (!active(a) || p.status !== 'Ativa' || !p.startDate || p.startDate > ref) return;
+    const fam = new Set(familyIds(a));
+    const touched = (from) => db.interactions.some((i) => fam.has(i.accountId) && i.date && i.date >= from && i.date <= ref && i.type !== 'Interno')
+      || db.techActivities.some((t) => fam.has(t.accountId) && t.date && t.date >= from && t.date <= ref);
+    const what = p.products || p.kind || 'avaliação';
+    const base = { accountId: a.id, prospectId: p.prospectId, category: 'Pré-pipeline' };
+    const ended = p.endDate && p.endDate < ref;
+    const total = p.endDate ? Math.max(1, daysBetween(p.startDate, p.endDate)) : 60;
+    const elapsed = daysBetween(p.startDate, ref);
+    const left = p.endDate ? daysBetween(ref, p.endDate) : null;
+    if (ended && !p.outcome) {
+      add({ ...base, key: 'trial-res:' + p.id, title: `Registrar resultado da avaliação · ${a.name}`, reason: `${what} terminou há ${-left} dias. Converteu, vira oportunidade mais tarde ou não teve fit (e por quê)?`, score: 70 + tb(a) });
+    } else if (ended || p.prospectId) {
+      // terminou com resultado, ou já ligada a uma iniciativa: o pré-pipeline conduz
+    } else if (!touched(p.startDate)) {
+      if (elapsed >= 3) add({ ...base, key: 'trial-use:' + p.id, title: `Confirmar uso da avaliação · ${a.name}`, reason: `${what} desde ${br(p.startDate)} sem contato registrado. O usuário instalou e está usando? Precisa de apoio do time técnico?`, score: 62 + Math.min(15, elapsed / 2) + tb(a) });
+    } else if (elapsed >= total / 2) {
+      const fb = db.interactions.some((i) => fam.has(i.accountId) && i.date && i.date >= addDays(p.startDate, Math.floor(total / 2) - 7) && i.type !== 'Interno');
+      if (!fb) add({ ...base, key: 'trial-fb:' + p.id, title: `Colher feedback técnico da avaliação · ${a.name}`, reason: `${what}${left != null ? ` · termina em ${left} dias` : ''}. O que testou, o que resolveu, o que faltou?`, score: 66 + (left != null && left < 14 ? 10 : 0) + tb(a) });
+      else add({ ...base, key: 'trial-hyp:' + p.id, title: `Registrar hipótese de valor (avaliação) · ${a.name}`, reason: `Já houve retorno sobre ${what}. Crie a iniciativa no pré-pipeline a partir do caso de uso e ligue-a à avaliação.`, score: 64 + tb(a) });
+    }
   });
 
   db.engagements.forEach((e) => {
@@ -296,23 +336,34 @@ export function suggestions() {
     else if (d <= 10) add({ key: 'eng-p:' + e.id, title: `Preparar: ${e.title}`, accountId: e.accountId, category: 'Relacionamento', reason: `${e.type} em ${d} dias${e.objective ? ' · ' + e.objective.slice(0, 80) : ''}`, score: 72 + tb(a), due: e.date });
   });
 
+  const toIds = (v) => (Array.isArray(v) ? v : String(v || '').split(/[,;]\s*/)).filter(Boolean);
   db.accounts.filter(active).forEach((a) => {
     const s = accountStats(a);
-    if (a.status === 'Prospect' && !s.lastContact) return;
-    if (s.dContact === null || s.dContact > s.cad.contact) {
+    const client = CLIENT.includes(a.status);
+    // Prospects e inativos fora do "alvo do trimestre" não geram cobranças de rotina.
+    if (!client && !a.target) return;
+    if (s.cad && (s.dContact === null || s.dContact > s.cad.contact)) {
       const over = s.dContact === null ? s.cad.contact : s.dContact - s.cad.contact;
-      add({ key: 'eng:' + a.id, title: `Re-engajar ${a.name}`, accountId: a.id, category: 'Relacionamento', reason: s.dContact === null ? 'Nenhum contato registrado' : `Último contato há ${s.dContact} dias (cadência ${s.cad.contact})`, score: 46 + Math.min(25, over / 2) + tb(a) });
+      const fam = new Set(familyIds(a));
+      const lastInt = db.interactions.filter((i) => fam.has(i.accountId) && i.date && i.type !== 'Interno').sort((x, y) => (y.date || '').localeCompare(x.date || ''))[0];
+      const pick = s.contacts.find((c) => c.role === 'Champion') || s.contacts.find((c) => execRoles().includes(c.role)) || (lastInt && s.contacts.find((c) => toIds(lastInt.contactIds).includes(c.id))) || s.contacts[0];
+      const who = pick ? ` · falar com ${pick.name}` : '';
+      const last = lastInt ? `Último contato há ${s.dContact} dias (${lastInt.subject || lastInt.type})` : 'Nenhum contato registrado';
+      add({ key: 'eng:' + a.id, title: `${client ? 'Re-engajar' : 'Próximo toque de prospecção'} · ${a.name}${who}`, accountId: a.id, category: client ? 'Relacionamento' : 'Prospecção', reason: `${last} · cadência ${s.cad.contact} dias${pick ? '' : ' · nenhum contato mapeado'}`, score: 46 + Math.min(25, over / 2) + tb(a) + (client ? 0 : 6) });
     }
     if (a.tier === 'Estratégica' && !a.parentId) {
-      const empty = s.units.filter((u) => !isLight(u) && (!u.challenges || !u.solutions));
-      if (!s.units.length || empty.length) add({ key: 'map:' + a.id, title: `Mapear ${a.name}`, accountId: a.id, category: 'Mapeamento de conta', reason: !s.units.length ? 'Mapa da conta vazio' : `${empty.length} unidade(s) de profundidade completa sem desafios ou soluções`, score: 50 + tb(a) });
+      const full = s.units.filter((u) => !isLight(u));
+      const gap = full.find((u) => !u.challenges) ? { u: full.find((u) => !u.challenges), what: 'desafios' } : full.find((u) => !u.solutions) ? { u: full.find((u) => !u.solutions), what: 'soluções aderentes' } : null;
+      const others = full.filter((u) => !u.challenges || !u.solutions).length - (gap ? 1 : 0);
+      if (!s.units.length) add({ key: 'map:' + a.id, title: `Mapear estrutura · ${a.name}`, accountId: a.id, category: 'Mapeamento de conta', reason: 'Mapa da conta vazio: comece pelas divisões ou unidades onde há usuários', score: 50 + tb(a) });
+      else if (gap) add({ key: 'map:' + a.id + ':' + gap.u.id, title: `Preencher ${gap.what}: ${gap.u.name} · ${a.name}`, accountId: a.id, category: 'Mapeamento de conta', reason: `Unidade de profundidade completa sem ${gap.what}${others > 0 ? ` · mais ${others} unidade(s) com lacunas` : ''}`, score: 50 + tb(a) });
     }
     if (a.tier !== 'SMB') {
       s.units.filter(isLight).map((u) => ({ u, t: unitTriggers(u) })).filter((x) => x.t.length)
         .sort((x, y) => y.t.length - x.t.length).slice(0, 3)
         .forEach(({ u, t }) => add({ key: 'deep:' + u.id, title: `Aprofundar mapa: ${u.name} · ${a.name}`, accountId: a.id, category: 'Mapeamento de conta', reason: `Unidade leve com gatilho: ${t.join(' · ')}. Preencha desafios, soluções e hipótese de valor e mude para “Completa”.`, score: 55 + t.length * 3 + tb(a) }));
     }
-    if (CLIENT.includes(a.status) && a.tier !== 'SMB' && (s.dTech === null || s.dTech > s.cad.tech)) {
+    if (client && a.tier !== 'SMB' && s.cad && (s.dTech === null || s.dTech > s.cad.tech)) {
       add({ key: 'tech:' + a.id, title: `Agendar atividade técnica · ${a.name}`, accountId: a.id, category: 'Técnica (com time)', reason: s.dTech === null ? 'Nenhuma atividade técnica registrada' : `Última atividade técnica há ${s.dTech} dias`, score: 42 + tb(a) });
     }
   });

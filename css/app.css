@@ -438,3 +438,11 @@ body.task-dragging .kanban .col.drop-over { outline-color: var(--accent); backgr
 }
 .domain-banner { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #fff7e6; border: 1px solid #f5d38a; border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; }
 .domain-banner small { display: block; color: var(--muted); margin-top: 2px; }
+
+/* ---- 07/12/2026: aquecimento, agenda ---- */
+.heat { display: inline-flex; align-items: center; gap: 2px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 650; white-space: nowrap; cursor: help; }
+.heat.hot { background: #fde8d8; color: #b4441c; }
+.heat.warm { background: #fef3c7; color: #92600a; }
+.heat.cold { background: #e0ecfb; color: #2a5aa6; }
+.task-meta .cal-btn { margin-left: auto; font-size: 13px; padding: 0 4px; opacity: .65; }
+.task-meta .cal-btn:hover { opacity: 1; }
