@@ -412,12 +412,21 @@ export function suggestions() {
   if (h) add({ key: `blk:pro:${ws}`, title: `Bloco de prospecção (${h} h na semana)`, category: 'Prospecção', reason: 'Meta semanal — whitespaces, hipóteses e pesquisa de fora para dentro', score: 66, estMin: h * 60 });
   add({ key: `blk:rev:${ws}`, title: 'Revisão semanal (sexta de manhã)', category: 'Planejamento', reason: 'Fecha a semana e escolhe as prioridades da próxima', score: 64, estMin: 45, due: addDays(ws, 4) });
 
+  // Sugestões são só sugestões: nunca viram tarefa sozinhas. Para não se repetirem:
+  // 1) "Adiar" / "Não faz sentido agora" vale para a família da sugestão (ex.: todas as lacunas do mapa da mesma conta);
+  // 2) some se já existe tarefa criada a partir dela ainda aberta (em qualquer semana) ou concluída nos últimos 30 dias;
+  // 3) no máximo 2 sugestões por conta, para a lista não ficar repetindo a mesma conta.
   const dismissed = db.settings.dismissed || {};
-  const inWeek = new Set(db.tasks.filter((t) => t.week === ws && t.sugKey).map((t) => t.sugKey));
+  const isDismissed = (k) => !!(k && dismissed[k] && dismissed[k] >= ref);
+  const recentDone = addDays(ref, -30);
+  const taken = new Set(db.tasks.filter((t) => t.sugKey && (t.status !== 'Feito' || ((t.updatedAt || t.createdAt || '').slice(0, 10) >= recentDone))).map((t) => t.sugKey));
+  const takenFam = new Set([...taken].map(sugFamily));
+  const perAcc = {};
   return out
-    .filter((s) => !(dismissed[s.key] && dismissed[s.key] >= ref) && !inWeek.has(s.key))
+    .filter((s) => !isDismissed(s.key) && !isDismissed(sugFamily(s.key)) && !taken.has(s.key) && !takenFam.has(sugFamily(s.key)))
     .sort((a, b) => b.score - a.score)
-    .map((s) => ({ ...s, score: Math.round(s.score) }));
+    .filter((s) => { if (!s.accountId) return true; perAcc[s.accountId] = (perAcc[s.accountId] || 0) + 1; return perAcc[s.accountId] <= 2; })
+    .map((s) => ({ ...s, score: Math.round(s.score), family: sugFamily(s.key) }));
 }
 
 // ---------- Métricas de período ----------
@@ -475,3 +484,11 @@ export function dataGaps() {
   return { gaps, notLogged };
 }
 export { currentPeriods };
+
+// Família da sugestão: a chave sem o último trecho variável (unidade, janela de dias),
+// para que dispensar ou criar a tarefa valha também para as variações da mesma sugestão.
+export function sugFamily(key) {
+  const k = String(key || '');
+  if (/^(map|ref-fu):/.test(k)) return k.split(':').slice(0, 2).join(':');
+  return k;
+}

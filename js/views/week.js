@@ -30,7 +30,9 @@ export default function weekView({ params }) {
   };
   const dismiss = (s, days) => {
     const d = { ...(db.settings.dismissed || {}) };
-    d[s.key] = addDays(today(), days);
+    const until = addDays(today(), days);
+    d[s.key] = until;
+    if (s.family && s.family !== s.key) d[s.family] = until; // vale para as variações da mesma sugestão
     setSettings({ dismissed: d });
   };
 

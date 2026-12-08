@@ -82,6 +82,16 @@ export function normalizeDb(db) {
   // Iniciativas sem estágio (ex.: vindas de importação) entram como "1 · Hipótese"
   (Array.isArray(db.prospects) ? db.prospects : []).forEach((p) => { if (p && !p.stage) p.stage = DEFAULTS.prospects.stage; });
   COLLECTIONS.forEach((c) => (db[c] = Array.isArray(db[c]) ? db[c] : []));
+  // Correção única: follow-ups cuja tarefa já foi concluída ou excluída ficam marcados como concluídos.
+  if (!db.meta.followUpFixV1) {
+    const now = new Date().toISOString();
+    const doneIds = new Set(db.tasks.filter((t) => t.linkInteraction && t.status === 'Feito').map((t) => t.linkInteraction));
+    const openIds = new Set(db.tasks.filter((t) => t.linkInteraction && t.status !== 'Feito').map((t) => t.linkInteraction));
+    db.interactions.forEach((i) => {
+      if (i.followUpDate && !i.followUpDone && doneIds.has(i.id) && !openIds.has(i.id)) { i.followUpDone = true; i.updatedAt = now; }
+    });
+    db.meta.followUpFixV1 = true;
+  }
   return db;
 }
 
@@ -489,8 +499,14 @@ export function upsert(c, rec) {
     if (i >= 0) store.db[c][i] = rec;
     else store.db[c].push(rec);
   }
+  if (c === 'tasks' && rec.linkInteraction && rec.status === 'Feito') closeFollowUp(rec.linkInteraction, now);
   save();
   return rec;
+}
+// Tarefa de follow-up concluída ou excluída → o follow-up da interação também fica concluído.
+function closeFollowUp(interactionId, now) {
+  const it = (store.db.interactions || []).find((i) => i.id === interactionId);
+  if (it && it.followUpDate && !it.followUpDone) { it.followUpDone = true; it.updatedAt = now; }
 }
 export function patch(c, id, changes) {
   const r = get(c, id);
@@ -502,6 +518,7 @@ export function remove(c, id) {
   const del = (store.db.meta.deleted = store.db.meta.deleted || {});
   const bury = (r) => (del[r.id] = now);
   const touchRec = (r, k) => { r[k] = ''; r.updatedAt = now; };
+  if (c === 'tasks') { const t = store.db.tasks.find((r) => r.id === id); if (t && t.linkInteraction) closeFollowUp(t.linkInteraction, now); }
   store.db[c] = store.db[c].filter((r) => (r.id === id ? (bury(r), false) : true));
   if (c === 'accounts') {
     COLLECTIONS.forEach((k) => {
