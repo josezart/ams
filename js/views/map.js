@@ -1,6 +1,6 @@
 import { store, patch } from '../store.js';
 import { h, section, btn, toast, healthBadge } from '../ui.js';
-import { accountStats } from '../engine.js';
+import { accountStats, isGone } from '../engine.js';
 import { go } from '../main.js';
 
 const COLORS = { ok: '#16A34A', warn: '#F59E0B', risk: '#DC2626', na: '#9CA3AF' };
@@ -56,7 +56,7 @@ export function miniMap(a) {
 
 export default function mapView() {
   const db = store.db;
-  const accs = db.accounts.filter((a) => a.status !== 'Saiu da carteira');
+  const accs = db.accounts.filter((a) => !isGone(a));
   const located = accs.filter((a) => a.lat != null && a.lat !== '' && a.lng != null && a.lng !== '');
   const missing = accs.filter((a) => !located.includes(a));
   const box = h('div', { class: 'bigmap' });

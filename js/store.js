@@ -532,6 +532,49 @@ export function remove(c, id) {
   }
   save();
 }
+// Transforma uma subconta numa unidade da estrutura de outra conta, levando tudo junto:
+// licenças, MRP, vendas, contatos, histórico, iniciativas, tarefas e o mapa que ela já tinha.
+export function convertAccountToUnit(accId, { targetId, parentUnitId = '', name, type, code } = {}) {
+  const acc = get('accounts', accId);
+  const target = get('accounts', targetId);
+  if (!acc || !target || acc.id === target.id) throw new Error('Escolha a conta de destino');
+  const now = new Date().toISOString();
+  const note = [
+    acc.sfName && `Nome no Salesforce: ${acc.sfName}`,
+    acc.status && `Status quando era subconta: ${acc.status}`,
+    acc.drivers && `Eventos motivadores: ${acc.drivers}`,
+    acc.strategy && `Estratégia: ${acc.strategy}`,
+    acc.notes,
+  ].filter(Boolean).join('\n');
+  const unit = upsert('units', {
+    ...DEFAULTS_UNIT,
+    accountId: target.id, parentUnitId: parentUnitId || '', name: name || acc.name, type: type || 'Divisão / unidade de negócio', code: code || '',
+    vendorNo: acc.vendorNo || '', link: acc.website || '', notes: note, potential: null,
+  });
+  const counts = {};
+  const hasUnitField = (c) => (FIELD_KEYS[c] || []).includes('unitId');
+  COLLECTIONS.forEach((c) => {
+    if (c === 'accounts' || c === 'quotas') return;
+    (store.db[c] || []).forEach((r) => {
+      if (r.accountId !== acc.id) return;
+      r.accountId = target.id;
+      if (c === 'units') { if (!r.parentUnitId) r.parentUnitId = unit.id; }
+      else if (hasUnitField(c) && !r.unitId) r.unitId = unit.id;
+      r.updatedAt = now;
+      counts[c] = (counts[c] || 0) + 1;
+    });
+  });
+  store.db.accounts.forEach((a) => {
+    if (a.parentId === acc.id) { a.parentId = target.id; if (!a.anchorUnitId) a.anchorUnitId = unit.id; a.updatedAt = now; }
+  });
+  remove('accounts', acc.id);
+  return { unit, counts };
+}
+const DEFAULTS_UNIT = { penetration: 'Desconhecido', priority: 'Média' };
+const FIELD_KEYS = {
+  contacts: ['unitId'], licenses: ['unitId'], prospects: ['unitId'], interactions: ['unitId'], techActivities: ['unitId'],
+  trials: ['unitId'], trainings: ['unitId'], engagements: ['unitId'], referrals: ['unitId'],
+};
 export function setSettings(changes) {
   store.db.settings = { ...store.db.settings, ...changes };
   store.db.meta.settingsAt = new Date().toISOString();
@@ -686,6 +729,7 @@ export { today };
 const BRIEFING_OMIT = {
   accounts: ['cnpj', 'legalName', 'address', 'lat', 'lng', 'vendorNo'],
   contacts: ['email', 'phone'],
+  units: ['vendorNo'],
 };
 const BRIEFING_COLLECTIONS = ['accounts', 'units', 'contacts', 'mrp', 'prospects', 'tasks', 'interactions', 'engagements', 'techActivities', 'trials', 'referrals', 'quotas', 'plans'];
 export function buildBriefing(db = store.db) {

@@ -1,6 +1,6 @@
 import { store, patch } from '../store.js';
 import { h, section, openForm, btn, tabs, kpi, badge, table, dueBadge } from '../ui.js';
-import { whitespaceRow, accName, meddicScore, isOpenPre, unitName, childrenOf } from '../engine.js';
+import { whitespaceRow, accName, meddicScore, isOpenPre, unitName, childrenOf, isGone } from '../engine.js';
 import { ENUMS, PILLARS } from '../schema.js';
 import { today, daysBetween, fmt } from '../util.js';
 import { setParam } from '../main.js';
@@ -74,19 +74,19 @@ function list(params) {
 
 function whitespace() {
   const db = store.db;
-  const tops = db.accounts.filter((a) => a.status !== 'Saiu da carteira' && (!a.parentId || !db.accounts.some((x) => x.id === a.parentId)))
+  const tops = db.accounts.filter((a) => !isGone(a) && (!a.parentId || !db.accounts.some((x) => x.id === a.parentId)))
     .sort((a, b) => (a.segmentGroup || '').localeCompare(b.segmentGroup || '') || (a.name || '').localeCompare(b.name, 'pt-BR'));
   const rows = [];
   tops.forEach((a) => {
     rows.push({ label: a.name, href: `#/account/${a.id}?tab=pre`, row: whitespaceRow(a), onCycle: (k) => cycleWs('accounts', a, k) });
-    childrenOf(a.id).filter((c) => c.status !== 'Saiu da carteira').forEach((c) => rows.push({ label: '↳ ' + c.name, href: `#/account/${c.id}?tab=pre`, row: whitespaceRow(c), onCycle: (k) => cycleWs('accounts', c, k) }));
+    childrenOf(a.id).filter((c) => !isGone(c)).forEach((c) => rows.push({ label: '↳ ' + c.name, href: `#/account/${c.id}?tab=pre`, row: whitespaceRow(c), onCycle: (k) => cycleWs('accounts', c, k) }));
   });
   return section('Contas × famílias de produto', h('small', { class: 'muted' }, 'calculado a partir das licenças do portal, iniciativas e avaliações; “E” = já teve e expirou (bom candidato a reativação)'), wsMatrix(rows));
 }
 
 function research() {
   const db = store.db;
-  const accs = db.accounts.filter((a) => a.status !== 'Saiu da carteira').sort((a, b) => (a.name || '').localeCompare(b.name, 'pt-BR'));
+  const accs = db.accounts.filter((a) => !isGone(a)).sort((a, b) => (a.name || '').localeCompare(b.name, 'pt-BR'));
   const q = (a, extra) => encodeURIComponent(`"${(a.name || '').replace(/\s*[-–(].*$/, '')}" ${extra}`);
   return section('Atalhos de pesquisa por conta', h('small', { class: 'muted' }, 'notícias, editais, pessoas e vagas — registre o que achar como iniciativa'),
     h('ul', { class: 'list compact' }, accs.map((a) => h('li', null,

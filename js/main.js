@@ -5,6 +5,7 @@ import { today, addDays, weekStart, fmt, norm } from './util.js';
 import { accName, contactName } from './engine.js';
 import dashboard from './views/dashboard.js';
 import { accountsView, accountDetail } from './views/accounts.js';
+import { unitDetail } from './views/orgmap.js';
 import weekView from './views/week.js';
 import prepipelineView from './views/prepipeline.js';
 import renewalsView from './views/renewals.js';
@@ -29,7 +30,7 @@ const NAV = [
   ['map', 'Mapa', '⌖'],
   ['settings', 'Configurações', '≡'],
 ];
-const VIEWS = { dashboard, week: weekView, accounts: accountsView, account: accountDetail, prepipeline: prepipelineView, renewals: renewalsView, technical: technicalView, contacts: contactsView, planning: planningView, map: mapView, settings: settingsView };
+const VIEWS = { dashboard, week: weekView, accounts: accountsView, account: accountDetail, unit: unitDetail, prepipeline: prepipelineView, renewals: renewalsView, technical: technicalView, contacts: contactsView, planning: planningView, map: mapView, settings: settingsView };
 
 export function parseRoute() {
   const raw = location.hash.replace(/^#\/?/, '') || 'dashboard';
@@ -219,7 +220,7 @@ function globalSearch() {
     const hits = [
       ...db.accounts.filter((a) => norm(`${a.name} ${a.sfName} ${a.vendorNo} ${a.city}`).includes(q)).map((a) => ['Conta', a.name, `#/account/${a.id}`]),
       ...db.contacts.filter((c) => norm(`${c.name} ${c.title} ${c.email}`).includes(q)).map((c) => ['Contato', `${c.name} · ${accName(c.accountId)}`, `#/account/${c.accountId}?tab=contacts`]),
-      ...db.units.filter((u) => norm(`${u.name} ${u.products} ${u.challenges}`).includes(q)).map((u) => ['Unidade', `${u.name} · ${accName(u.accountId)}`, `#/account/${u.accountId}?tab=map`]),
+      ...db.units.filter((u) => norm(`${u.name} ${u.products} ${u.challenges}`).includes(q)).map((u) => ['Unidade', `${u.name} · ${accName(u.accountId)}`, `#/unit/${u.id}`]),
       ...db.prospects.filter((o) => norm(`${o.title} ${o.products} ${o.sfOpp}`).includes(q)).map((o) => ['Pré-pipeline', `${o.title} · ${accName(o.accountId)}`, `#/account/${o.accountId}?tab=pre`]),
       ...db.licenses.filter((l) => norm(l.product).includes(q)).map((l) => ['Licença', `${l.product} · ${accName(l.accountId)}`, `#/account/${l.accountId}?tab=licenses`]),
     ].slice(0, 12);
@@ -316,7 +317,7 @@ export function render() {
   if (r.view === 'commercial' || r.view === 'prospecting') r.view = 'prepipeline';
   if (r.view === 'licenses') r.view = 'renewals';
   const view = VIEWS[r.view] || dashboard;
-  document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.k === (r.view === 'account' ? 'accounts' : r.view)));
+  document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.k === (['account', 'unit'].includes(r.view) ? 'accounts' : r.view)));
   const y = window.scrollY;
   mainEl.innerHTML = '';
   if (!S.hasDomain()) mainEl.append(domainBanner());

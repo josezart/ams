@@ -1,6 +1,6 @@
 import { store } from '../store.js';
 import { h, kpi, section, healthBadge, badge, chart, link, dueBadge, openForm, quotaLevel } from '../ui.js';
-import { accountStats, suggestions, accName, accPath, dataGaps, periodMetrics, quotaSummary, quotaFor, quarterKey, isOpenPre, shiftQuarter } from '../engine.js';
+import { accountStats, suggestions, accName, accPath, dataGaps, periodMetrics, quotaSummary, quotaFor, quarterKey, isOpenPre, shiftQuarter, isGone } from '../engine.js';
 import { fmt, today, addDays, addMonths, daysBetween, currentPeriods, periodBounds, periodLabel, weekStart, monthLabel } from '../util.js';
 import { go } from '../main.js';
 import { SALES_CATEGORIES, ENUMS } from '../schema.js';
@@ -34,7 +34,7 @@ export default function dashboard() {
   const qk = quarterKey(ref);
   const qb = periodBounds(per.quarter, fe);
   const yb = periodBounds(per.year, fe);
-  const accs = db.accounts.filter((a) => a.status !== 'Saiu da carteira');
+  const accs = db.accounts.filter((a) => !isGone(a));
   const tops = accs.filter((a) => !a.parentId);
   const stats = accs.map((a) => ({ a, s: accountStats(a) }));
   const cnt = (lvl) => stats.filter((x) => x.s.level === lvl).length;

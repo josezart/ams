@@ -199,7 +199,7 @@ export function buildForm(entity, rec) {
   const prospectSelects = [];
   const unitSelects = [];
 
-  const getAcc = () => (inputs.accountId ? inputs.accountId.value : rec.accountId);
+  const getAcc = () => (inputs.accountId ? inputs.accountId.value : entity === 'accounts' ? (inputs.parentId ? inputs.parentId.value : rec.parentId) : rec.accountId);
   const fillContacts = (sel, multi, value) => {
     const accId = getAcc();
     const fam = new Set([accId]);
@@ -224,7 +224,8 @@ export function buildForm(entity, rec) {
     const accId = getAcc();
     sel.innerHTML = '';
     sel.append(h('option', { value: '' }, '—'));
-    all('units').filter((u) => (!accId || familyIdsOf(accId).has(u.accountId)) && u.id !== rec.id).map((u) => ({ u, l: unitLabel(u) })).sort((a, b) => a.l.localeCompare(b.l, 'pt-BR'))
+    if (entity === 'accounts' && !accId) return;
+    all('units').filter((u) => (!accId || (entity === 'accounts' ? u.accountId === accId : familyIdsOf(accId).has(u.accountId))) && u.id !== rec.id).map((u) => ({ u, l: unitLabel(u) })).sort((a, b) => a.l.localeCompare(b.l, 'pt-BR'))
       .forEach(({ u, l }) => sel.append(h('option', { value: u.id, selected: value === u.id }, l)));
   };
 
@@ -262,6 +263,7 @@ export function buildForm(entity, rec) {
         break;
       case 'parent':
         input = h('select', { id }, h('option', { value: '' }, '— (conta principal)'), accountOptions().filter((a) => a.id !== rec.id && !a.parentId).map((a) => h('option', { value: a.id, selected: v === a.id }, a.name)));
+        input.addEventListener('change', () => unitSelects.forEach((s) => fillUnits(s, s.value)));
         break;
       case 'unit':
         input = h('select', { id });

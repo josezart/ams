@@ -19,6 +19,9 @@ export function accPath(id) {
 export const contactName = (id) => store.db.contacts.find((c) => c.id === id)?.name || '';
 export const unitName = (id) => store.db.units.find((u) => u.id === id)?.name || '';
 export const childrenOf = (id) => store.db.accounts.filter((a) => a.parentId === id);
+// Fora da carteira ou extinta (conta que só guarda licenças para reativar/transferir).
+export const isGone = (a) => !a || a.status === 'Saiu da carteira' || !!a.defunct;
+export const liveChildrenOf = (id) => childrenOf(id).filter((a) => !isGone(a));
 export function familyIds(acc) {
   const ids = [acc.id];
   const walk = (pid) => childrenOf(pid).forEach((c) => { ids.push(c.id); walk(c.id); });
@@ -94,7 +97,7 @@ function computeStats(acc) {
   let score = 100;
   const isClient = CLIENT.includes(acc.status);
   // Saúde só para clientes; prospects e inativos recebem nível de aquecimento.
-  const skip = acc.status === 'Saiu da carteira' || acc.reactive || !isClient;
+  const skip = isGone(acc) || acc.reactive || !isClient;
   const dContact = lastContact ? daysBetween(lastContact, ref) : null;
   const dTech = lastTech ? daysBetween(lastTech, ref) : null;
   const pen = (w, t) => { score -= w; reasons.push({ t, w }); };
@@ -122,7 +125,7 @@ function computeStats(acc) {
   // Aquecimento (prospects e inativos): relacionamento e sinais de oportunidade
   let heat = null;
   const heatReasons = [];
-  if (!isClient && acc.status !== 'Saiu da carteira' && !acc.reactive) {
+  if (!isClient && !isGone(acc) && !acc.reactive) {
     let pts = 0;
     const plus = (n, t) => { pts += n; heatReasons.push(t); };
     if (contacts.length >= 3) plus(2, `${contacts.length} contatos mapeados`);
@@ -279,7 +282,7 @@ export function suggestions() {
   const we = addDays(ws, 6);
   const qk = quarterKey(ref);
   const accs = Object.fromEntries(db.accounts.map((a) => [a.id, a]));
-  const active = (a) => a && a.status !== 'Saiu da carteira' && !a.reactive;
+  const active = (a) => a && !isGone(a) && !a.reactive;
   const tb = (a) => TIER_BONUS[a?.tier] || 0;
   const out = [];
   const add = (s) => out.push(s);
@@ -470,7 +473,7 @@ export function meddicScore(o) {
 export function dataGaps() {
   const db = store.db;
   const gaps = [];
-  db.accounts.filter((a) => a.status !== 'Saiu da carteira' && !a.reactive).forEach((a) => {
+  db.accounts.filter((a) => !isGone(a) && !a.reactive).forEach((a) => {
     const miss = [];
     const isGroup = db.accounts.some((x) => x.parentId === a.id);
     if (!a.vendorNo && a.status !== 'Prospect' && !isGroup) miss.push(D.vendorNo);

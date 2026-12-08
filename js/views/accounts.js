@@ -1,12 +1,13 @@
-import { store, all, get, patch, upsert } from '../store.js';
-import { h, table, openForm, healthBadge, badge, stageBadge, engagementDots, tabs, section, btn, kpi, copyText, dueBadge, toast, unitLabel } from '../ui.js';
-import { accountStats, whitespaceRow, unitWhitespace, contactName, unitName, meddicScore, HEALTH_LABEL, HEAT_LABEL, childrenOf, familyIds, accPath, suggestSolutions, quarterKey, isOpenPre, isLight, unitInherited, unitTriggers } from '../engine.js';
+import { store, all, get, patch, upsert, convertAccountToUnit } from '../store.js';
+import { h, table, openForm, healthBadge, badge, stageBadge, engagementDots, tabs, section, btn, kpi, copyText, dueBadge, toast, unitLabel, modal, accountOptions } from '../ui.js';
+import { accountStats, whitespaceRow, unitWhitespace, contactName, unitName, meddicScore, HEALTH_LABEL, HEAT_LABEL, childrenOf, familyIds, accPath, suggestSolutions, quarterKey, isOpenPre, isLight, unitInherited, unitTriggers, isGone, liveChildrenOf } from '../engine.js';
 import { FAMILIES, CORE_FAMILIES, ENUMS } from '../schema.js';
 import { D, PEN } from '../domain.js';
 import { fmt, today, daysBetween } from '../util.js';
 import { go, setParam, quickLog, quickTask, reportText } from '../main.js';
 import { miniMap } from './map.js';
 import { accountReferrals } from './referrals.js';
+import { mindMap, nodePanel, outline } from './orgmap.js';
 
 const accNameOf = (id) => get('accounts', id)?.name || '—';
 const accLink = (id) => h('a', { href: `#/account/${id}`, class: 'link' }, accPath(id));
@@ -16,39 +17,55 @@ const fy = () => quarterKey().slice(0, 6);
 export function accountsView({ params }) {
   const db = store.db;
   const f = { tier: params.tier || '', status: params.status || '', grp: params.grp || '', health: params.health || '' };
-  const pass = (a, s) => (!f.tier || a.tier === f.tier) && (!f.status ? a.status !== 'Saiu da carteira' : a.status === f.status) && (!f.grp || a.segmentGroup === f.grp) && (!f.health || s.level === f.health);
+  const passStatus = (a) => (f.status === '__defunct' ? !!a.defunct : a.defunct ? false : !f.status ? a.status !== 'Saiu da carteira' : a.status === f.status);
+  const pass = (a, s) => (!f.tier || a.tier === f.tier) && passStatus(a) && (!f.grp || a.segmentGroup === f.grp) && (!f.health || s.level === f.health);
+  const filtering = Object.values(f).some(Boolean);
+  const openSet = new Set((params.open || '').split(',').filter(Boolean));
+  const toggleOpen = (id) => { openSet.has(id) ? openSet.delete(id) : openSet.add(id); setParam('open', [...openSet].join(',')); };
   const rows = [];
   const parents = db.accounts.filter((a) => !a.parentId || !get('accounts', a.parentId));
   parents.forEach((a) => {
     const s = accountStats(a);
     const kids = childrenOf(a.id).map((c) => ({ a: c, s: accountStats(c), child: true })).filter((r) => pass(r.a, r.s));
-    if (pass(a, s) || kids.length) rows.push({ a, s, kids });
+    const nKids = (f.status === '__defunct' ? childrenOf(a.id) : liveChildrenOf(a.id)).length;
+    if (pass(a, s) || kids.length) rows.push({ a, s, kids, nKids, own: pass(a, s) });
   });
   const sel = (key, opts, label) => h('select', { onchange: (e) => setParam(key, e.target.value) }, h('option', { value: '' }, label), opts.map((o) => (Array.isArray(o) ? h('option', { value: o[0], selected: f[key] === o[0] }, o[1]) : h('option', { value: o, selected: f[key] === o }, o))));
   const flat = [];
   const sortKey = params.sort || 'name';
   const sorter = { name: (x, y) => (x.a.name || '').localeCompare(y.a.name || '', 'pt-BR'), health: (x, y) => x.s.score - y.s.score, mrp: (x, y) => y.s.mrpFy - x.s.mrpFy, pre: (x, y) => y.s.prePotential - x.s.prePotential }[sortKey] || ((x, y) => 0);
-  rows.sort(sorter).forEach((r) => { flat.push(r); r.kids.sort(sorter).forEach((k) => flat.push(k)); });
+  const showAll = params.subs === '1';
+  let nSubsShown = 0;
+  rows.sort(sorter).forEach((r) => {
+    r.expanded = showAll || openSet.has(r.a.id) || (filtering && !r.own);
+    flat.push(r);
+    if (r.expanded) r.kids.sort(sorter).forEach((k) => { flat.push(k); nSubsShown++; });
+  });
+  const nSubsTotal = rows.reduce((t, r) => t + r.kids.length, 0);
   const th = (label, key) => h('th', { class: 'sortable' + (key === sortKey ? ' on' : ''), onclick: () => setParam('sort', key) }, label, key === sortKey ? ' ▼' : '');
+  const caret = (r) => (r.kids.length ? h('button', { class: 'caret', title: r.expanded ? 'Recolher subcontas' : 'Mostrar subcontas', onclick: (e) => { e.stopPropagation(); toggleOpen(r.a.id); } }, r.expanded ? '▾' : '▸') : h('span', { class: 'caret-space' }));
 
   return h('div', { class: 'page' },
     h('div', { class: 'page-head' }, h('h1', null, 'Contas'), h('div', { class: 'actions' }, btn('＋ Nova conta', () => openForm('accounts', {}, { onSaved: (a) => go('#/account/' + a.id) }), 'primary'))),
     h('div', { class: 'filters' },
       sel('grp', ENUMS.segmentGroup, 'Todos os grupos do plano'),
       sel('tier', ENUMS.tier, 'Todas as classificações'),
-      sel('status', ENUMS.accountStatus, 'Status (exceto fora da carteira)'),
+      sel('status', [...ENUMS.accountStatus, ['__defunct', 'Extintas (licenças reativáveis)']], 'Status (exceto fora da carteira)'),
       sel('health', [['ok', 'Saudável'], ['warn', 'Atenção'], ['risk', 'Risco']], 'Qualquer saúde'),
+      nSubsTotal ? h('label', { class: 'small inline-check' }, h('input', { type: 'checkbox', checked: showAll, onchange: (e) => setParam('subs', e.target.checked ? '1' : '') }), ' mostrar todas as subcontas') : null,
     ),
-    section(`${flat.length} contas`, h('small', { class: 'muted' }, 'subcontas aparecem recuadas abaixo da conta-mãe; MRP e potencial da conta-mãe incluem as subcontas'),
+    section(`${rows.length} contas`, h('small', { class: 'muted' }, nSubsTotal ? `${nSubsTotal} subcontas recolhidas nas contas-mãe (▸ para abrir)${nSubsShown ? ` · ${nSubsShown} à vista` : ''}; MRP e potencial da conta-mãe incluem as subcontas` : 'MRP e potencial da conta-mãe incluem as subcontas'),
       h('div', { class: 'table-wrap' }, h('table', { class: 'tbl' },
         h('thead', null, h('tr', null, th('Conta', 'name'), h('th', null, 'Classif.'), h('th', null, 'Status'), th('Saúde / aquec.', 'health'), h('th', null, 'Último contato'), h('th', null, 'Próxima ação'), th(`MRP ${fy().replace('FY20', 'FY')}`, 'mrp'), th('Pré-pipeline', 'pre'))),
         h('tbody', null, flat.map((r) => h('tr', { class: 'click' + (r.child ? ' child' : ''), onclick: () => go('#/account/' + r.a.id) },
-          h('td', null, h('div', { class: r.child ? 'indent' : '' }, h('b', null, (r.child ? '↳ ' : '') + r.a.name), h('small', { class: 'block muted' }, [r.a.sfName && r.a.sfName !== r.a.name ? r.a.sfName : null, r.a.vendorNo && '#' + r.a.vendorNo, r.a.city].filter(Boolean).join(' · ')))),
+          h('td', null, h('div', { class: 'acc-cell' + (r.child ? ' indent' : '') }, r.child ? h('span', { class: 'caret-space' }) : caret(r),
+            h('div', null, h('b', null, (r.child ? '↳ ' : '') + (r.a.name || '(sem nome)'), r.a.defunct ? [' ', badge('Extinta', 'muted')] : null),
+              h('small', { class: 'block muted' }, [r.a.sfName && r.a.sfName !== r.a.name ? r.a.sfName : null, r.a.vendorNo && '#' + r.a.vendorNo, r.a.city, !r.child && r.nKids ? `${r.nKids} subconta${r.nKids > 1 ? 's' : ''}` : null].filter(Boolean).join(' · '))))),
           h('td', null, badge(r.a.tier || '—', r.a.tier === 'Estratégica' ? 'accent' : '')),
-          h('td', null, r.a.status),
+          h('td', null, r.a.defunct ? 'Extinta' : r.a.status),
           h('td', null, healthBadge(r.s)),
           h('td', null, r.s.lastContact ? h('span', null, fmt.date(r.s.lastContact), h('small', { class: 'block muted' }, fmt.rel(r.s.lastContact))) : h('span', { class: 'muted' }, 'nunca')),
-          h('td', null, r.a.status === 'Saiu da carteira' || r.a.reactive || !r.s.nextAction ? '—' : h('span', null, r.s.nextAction.label, ' ', dueBadge(r.s.nextAction.date))),
+          h('td', null, isGone(r.a) || r.a.reactive || !r.s.nextAction ? '—' : h('span', null, r.s.nextAction.label, ' ', dueBadge(r.s.nextAction.date))),
           h('td', { class: 'num' }, r.s.mrpFy ? fmt.usd(r.s.mrpFy) : '—'),
           h('td', { class: 'num' }, r.s.pre.length ? h('span', null, fmt.usd(r.s.prePotential), h('small', { class: 'block muted' }, `${r.s.pre.length} iniciativa(s)`)) : '—'),
         ))),
@@ -83,15 +100,17 @@ export function accountDetail({ id, params }) {
         btn('＋ Iniciativa', () => openForm('prospects', { accountId: a.id })),
         btn('＋ Tarefa', () => quickTask({ accountId: a.id })),
         btn('Editar conta', () => openForm('accounts', a)),
+        a.parentId ? btn('Converter em unidade…', () => convertDialog(a), 'ghost') : null,
       ),
     ),
+    a.defunct ? h('div', { class: 'card warn-strip' }, 'Conta extinta: fica fora da lista de contas, do mapa e dos indicadores. As licenças dela aparecem como reativáveis em “Licenças, MRP & vendas”', parent ? ` da ${parent.name}` : '', ', com o botão “Transferir para…”.') : null,
     tabs(TABS.map(([k, l]) => [k, l, counts[k]]), tab, (k) => setParam('tab', k)),
     body(a, s, params),
   );
 }
 
 function overview(a, s) {
-  const kids = childrenOf(a.id);
+  const kids = liveChildrenOf(a.id);
   const recent = timeline(a).slice(0, 6);
   return h('div', null,
     h('div', { class: 'kpis small' },
@@ -162,73 +181,23 @@ export function unitForm(rec, opts = {}) {
 
 function mapTab(a, s, params = {}) {
   const db = store.db;
-  const ids = new Set(familyIds(a));
+  const ids = new Set(familyIds(a).filter((id) => !isGone(get('accounts', id)) || id === a.id));
   const units = db.units.filter((u) => ids.has(u.accountId));
-  const kids = childrenOf(a.id);
   const full = units.filter((u) => !isLight(u));
   const mapped = full.filter((u) => u.challenges && u.solutions);
   const withChamp = units.filter((u) => db.contacts.some((c) => c.unitId === u.id && c.role === 'Champion'));
   const usingSol = units.filter((u) => [ENUMS.penetration[PEN.uses], ENUMS.penetration[PEN.partial]].includes(u.penetration));
   const potential = units.reduce((t, u) => t + (Number(u.potential) || 0), 0);
-
-  const leaderChip = (u) => {
-    const c = u.leaderId && db.contacts.find((x) => x.id === u.leaderId);
-    return c ? h('small', { class: 'muted' }, ' · líder: ', h('a', { class: 'link', onclick: (e) => { e.stopPropagation(); openForm('contacts', c); } }, c.name)) : null;
-  };
-  const inheritedLine = (u, key, label) => {
-    const inh = unitInherited(u, key);
-    return inh ? h('div', { class: 'inherited' }, h('span', { class: 'lbl' }, label), h('span', { class: 'muted' }, `herdado de ${inh.from.name}: `), inh.value) : null;
-  };
-  const unitCard = (u) => {
-    const people = db.contacts.filter((c) => c.unitId === u.id && !c.inactive);
-    const lic = db.licenses.filter((l) => l.unitId === u.id && ['Ativa', 'Não iniciada'].includes(l.status));
-    const pre = db.prospects.filter((p) => p.unitId === u.id && isOpenPre(p));
-    const childUnits = db.units.filter((x) => x.parentUnitId === u.id);
-    const light = isLight(u);
-    const trig = light ? unitTriggers(u) : [];
-    return h('li', null,
-      h('div', { class: 'unit-card prio-' + (u.priority || 'Média') + (light ? ' light' : '') },
-        h('div', { class: 'unit-head', onclick: () => unitForm(u) },
-          h('div', null, h('b', null, u.name), h('small', { class: 'muted' }, ` · ${u.type || ''}${u.code ? ` · ${u.code}` : ''}${u.users ? ` · ${u.users} usuários` : ''}`), leaderChip(u)),
-          h('div', { class: 'unit-badges' }, light ? (trig.length ? badge('Aprofundar', 'warn') : badge('Leve', 'muted')) : null, badge(u.penetration || 'Desconhecido', penCls(u.penetration) || 'muted'), u.priority === 'Alta' ? badge('Prioridade alta', 'accent') : null, u.potential ? badge(fmt.usd(u.potential), 'info') : null)),
-        light ? h('div', { class: 'unit-body', onclick: () => unitForm(u) },
-          u.description ? h('div', { class: 'one-line' }, u.description) : null,
-          trig.length ? h('div', { class: 'next' }, '⚑ ', trig.join(' · ')) : null,
-          u.nextAction ? h('div', { class: 'next' }, '→ ', u.nextAction) : null)
-        : h('div', { class: 'unit-body', onclick: () => unitForm(u) },
-          u.products ? h('div', null, h('span', { class: 'lbl' }, 'Desenvolve'), u.products) : null,
-          u.challenges ? h('div', null, h('span', { class: 'lbl' }, 'Desafios'), u.challenges) : h('div', { class: 'muted' }, h('span', { class: 'lbl' }, 'Desafios'), 'a mapear'),
-          u.solutions ? h('div', null, h('span', { class: 'lbl' }, 'Soluções'), u.solutions) : inheritedLine(u, 'solutions', 'Soluções'),
-          u.value ? h('div', null, h('span', { class: 'lbl' }, 'Valor'), u.value) : inheritedLine(u, 'value', 'Valor'),
-          u.nextAction ? h('div', { class: 'next' }, '→ ', u.nextAction) : null),
-        h('div', { class: 'unit-foot' },
-          people.length ? people.map((c) => h('span', { class: 'chip ' + roleCls(c.role), title: `${c.title || ''} · ${c.role || ''}`, onclick: () => openForm('contacts', c) }, c.name)) : h('small', { class: 'muted' }, 'sem pessoas mapeadas'),
-          lic.length ? badge(`${lic.length} licença(s)`, 'ok') : null,
-          pre.length ? badge(`${pre.length} iniciativa(s)`, 'info') : null,
-          h('span', { class: 'spacer' }),
-          h('button', { class: 'btn tiny ghost', onclick: () => unitForm({ accountId: u.accountId, parentUnitId: u.id }) }, '＋ subunidade'),
-          h('button', { class: 'btn tiny ghost', onclick: () => openForm('contacts', { accountId: u.accountId, unitId: u.id }) }, '＋ pessoa'),
-          h('button', { class: 'btn tiny ghost', onclick: () => openForm('prospects', { accountId: u.accountId, unitId: u.id, products: u.solutions ? '' : '' }) }, '＋ iniciativa')),
-      ),
-      childUnits.length ? h('ul', null, childUnits.map(unitCard)) : null,
-    );
-  };
-  const rootsOf = (accId) => units.filter((u) => u.accountId === accId && (!u.parentUnitId || !units.some((x) => x.id === u.parentUnitId)));
-  const accBlock = (acc, isKid) => {
-    const roots = rootsOf(acc.id);
-    return h('li', null,
-      h('div', { class: 'unit-card account-node' },
-        h('div', { class: 'unit-head' },
-          h('div', null, h('b', null, isKid ? h('a', { href: `#/account/${acc.id}?tab=map`, class: 'link' }, acc.name) : acc.name), h('small', { class: 'muted' }, ` · ${isKid ? 'subconta' : 'conta'}${acc.vendorNo ? ' #' + acc.vendorNo : ''}`)),
-          h('div', { class: 'unit-badges' }, badge(acc.status, acc.status === 'Cliente ativo' ? 'ok' : acc.status === 'Prospect' ? 'warn' : 'muted'), healthBadge(accountStats(acc)))),
-        h('div', { class: 'unit-foot' }, h('span', { class: 'spacer' }), h('button', { class: 'btn tiny', onclick: () => unitForm({ accountId: acc.id }) }, '＋ unidade'))),
-      roots.length ? h('ul', null, roots.map(unitCard)) : null);
-  };
+  const asList = params.view === 'list';
+  const root = { kind: 'acc', id: a.id, rec: a };
+  const mm = asList ? null : mindMap(root, params);
+  // Matriz: conta inteira + o que está à vista no mapa (filhos do item aberto). “Todas” mostra todas as unidades.
+  const shown = params.wsall ? units : mm ? mm.visibleKids.filter((n) => n.kind === 'unit').map((n) => n.rec) : units.filter((u) => !u.parentUnitId);
 
   return h('div', null,
     h('div', { class: 'toolbar' },
       btn('＋ Unidade / departamento', () => unitForm({ accountId: a.id }), 'primary'),
-      kids.length ? null : btn('＋ Subconta', () => openForm('accounts', { parentId: a.id, tier: a.tier, segmentGroup: a.segmentGroup, segment: a.segment })),
+      btn('＋ Subconta', () => openForm('accounts', { parentId: a.id, tier: a.tier, segmentGroup: a.segmentGroup, segment: a.segment })),
       a.orgChartUrl ? h('a', { class: 'btn ghost', target: '_blank', href: a.orgChartUrl }, 'Organograma ↗') : null,
       a.website ? h('a', { class: 'btn ghost', target: '_blank', href: a.website }, 'Site ↗') : null),
     h('div', { class: 'kpis small' },
@@ -243,13 +212,92 @@ function mapTab(a, s, params = {}) {
         h('div', null, h('span', { class: 'lbl' }, 'Motor de crescimento'), h('p', null, a.growthMotor || '—')),
         h('div', null, h('span', { class: 'lbl' }, 'Iniciativas e eventos motivadores'), h('p', { class: 'pre-wrap' }, a.drivers || '—')),
         h('div', null, h('span', { class: 'lbl' }, 'Estratégia'), h('p', { class: 'pre-wrap' }, a.strategy || '—')))),
-    section('Estrutura, pessoas e oportunidades de valor', h('small', { class: 'muted' }, 'clique numa unidade para editar; a cor da borda indica a prioridade'),
-      h('div', { class: 'org units' }, h('ul', null, accBlock(a, false), kids.map((k) => accBlock(k, true))))),
+    section('Estrutura da conta',
+      h('div', { class: 'seg' },
+        h('button', { class: 'btn tiny' + (asList ? ' ghost' : ' on'), onclick: () => setParam('view', '') }, 'Mapa mental'),
+        h('button', { class: 'btn tiny' + (asList ? ' on' : ' ghost'), onclick: () => setParam('view', 'list') }, 'Lista completa')),
+      asList ? outline(root) : [
+        h('div', { class: 'legend mm-legend' },
+          h('span', null, h('i', { class: 'pen ok' }), ' usa'), h('span', null, h('i', { class: 'pen info' }), ' usa parcialmente'), h('span', null, h('i', { class: 'pen risk' }), ' concorrente'), h('span', null, h('i', { class: 'pen warn' }), ' não usa'), h('span', null, h('i', { class: 'pen muted' }), ' desconhecido'),
+          h('small', { class: 'muted' }, '👤 pessoas · ◆ iniciativas · ● licenças · ▲ prioridade alta · ⚑ aprofundar')),
+        mm.el,
+        nodePanel(mm.selected, root)]),
     units.length ? section(D.matrixTitle, h('small', { class: 'muted' }, D.usesHint),
-      wsMatrix([{ label: h('b', null, 'Conta inteira'), row: whitespaceRow(a), onCycle: (k) => cycleWs('accounts', a, k) }, ...units.filter((u) => params.wsall || !isLight(u) || !u.parentUnitId).map((u) => ({ label: unitLabel(u), row: unitWhitespace(u), onCycle: (k) => cycleWs('units', u, k) }))]),
-      h('small', { class: 'muted block' }, 'Automático: licenças (● / M / E), iniciativas abertas (I) e avaliações (A) entram na linha da unidade quando o campo “Unidade” está preenchido nelas; a linha de uma unidade soma as subunidades. Manual: clique numa célula livre para alternar Potencial → Usa via pool → Sem fit → livre.'),
-      units.some((u) => isLight(u) && u.parentUnitId) ? h('div', { class: 'toolbar' }, btn(params.wsall ? 'Mostrar só unidades principais e completas' : 'Mostrar também as unidades leves', () => setParam('wsall', params.wsall ? '' : '1'), 'small ghost')) : null) : null,
+      wsMatrix([{ label: h('b', null, 'Conta inteira'), row: whitespaceRow(a), onCycle: (k) => cycleWs('accounts', a, k) }, ...shown.map((u) => ({ label: unitLabel(u), href: '#/unit/' + u.id, row: unitWhitespace(u), onCycle: (k) => cycleWs('units', u, k) }))]),
+      h('small', { class: 'muted block' }, params.wsall ? 'Mostrando todas as unidades.' : 'Mostrando as unidades que estão à vista no mapa mental (abra um ramo para ver as subdivisões dele).', ' Automático: licenças (● / M / E), iniciativas abertas (I) e avaliações (A) entram na linha da unidade quando o campo “Unidade” está preenchido nelas; a linha de uma unidade soma as subunidades. Manual: clique numa célula livre para alternar Potencial → Usa via pool → Sem fit → livre.'),
+      h('div', { class: 'toolbar' }, btn(params.wsall ? 'Mostrar só o que está à vista no mapa' : `Mostrar todas as ${units.length} unidades`, () => setParam('wsall', params.wsall ? '' : '1'), 'small ghost'))) : null,
   );
+}
+
+// ---- Converter subconta em unidade
+function convertDialog(a) {
+  const db = store.db;
+  const counts = {};
+  ['licenses', 'mrp', 'sales', 'contacts', 'interactions', 'prospects', 'tasks', 'techActivities', 'trials', 'trainings', 'engagements', 'referrals', 'units'].forEach((c) => { const n = (db[c] || []).filter((r) => r.accountId === a.id).length; if (n) counts[c] = n; });
+  const names = { licenses: 'licenças', mrp: 'MRP', sales: 'vendas', contacts: 'contatos', interactions: 'interações', prospects: 'iniciativas', tasks: 'tarefas', techActivities: 'atividades técnicas', trials: 'avaliações', trainings: 'treinamentos', engagements: 'encontros', referrals: 'vendas de capacitação', units: 'unidades do mapa' };
+  const target = h('select', null, accountOptions().filter((x) => x.id !== a.id && !isGone(x)).map((x) => h('option', { value: x.id, selected: x.id === a.parentId }, x.label)));
+  const under = h('select');
+  const fillUnder = () => {
+    under.replaceChildren(h('option', { value: '' }, '— (direto abaixo da conta)'),
+      ...db.units.filter((u) => u.accountId === target.value).map((u) => ({ u, l: unitLabel(u) })).sort((x, y) => x.l.localeCompare(y.l, 'pt-BR')).map(({ u, l }) => h('option', { value: u.id }, l)));
+  };
+  target.addEventListener('change', fillUnder);
+  fillUnder();
+  const name = h('input', { type: 'text', value: a.name });
+  const code = h('input', { type: 'text', placeholder: 'Ex.: sigla' });
+  const type = h('select', null, ENUMS.unitType.map((t) => h('option', { selected: t === 'Divisão / unidade de negócio' }, t)));
+  const fld = (label, el, hint) => h('label', { class: 'field wide' }, h('span', null, label), el, hint ? h('small', { class: 'muted' }, hint) : null);
+  modal('Converter subconta em unidade', h('div', null,
+    h('p', null, `“${a.name}” deixa de ser uma conta e vira uma unidade da estrutura. O ${D.vendorNoShort} ${a.vendorNo ? '#' + a.vendorNo : ''} fica guardado na unidade, e tudo o que estava nela vai junto:`),
+    h('p', { class: 'muted' }, Object.keys(counts).length ? Object.entries(counts).map(([k, n]) => `${n} ${names[k] || k}`).join(' · ') : 'nenhum registro ligado.'),
+    h('div', { class: 'form-grid' },
+      fld('Conta onde a unidade vai ficar', target),
+      fld('Dentro de (unidade)', under, 'A unidade a que ela pertence na estrutura'),
+      fld('Nome da unidade', name),
+      fld('Sigla / código', code),
+      fld('Tipo', type)),
+    h('p', { class: 'muted small' }, 'Registros sem unidade passam a apontar para a nova unidade. Dá para voltar atrás em Configurações → Sincronização → Versões anteriores.')), {
+    wide: true,
+    actions: [
+      { label: 'Cancelar', kind: 'ghost', onClick: (c) => c() },
+      { label: 'Converter', kind: 'primary', onClick: (close) => {
+        try {
+          const { unit } = convertAccountToUnit(a.id, { targetId: target.value, parentUnitId: under.value, name: name.value.trim(), code: code.value.trim(), type: type.value });
+          close();
+          toast('Subconta convertida em unidade');
+          go('#/unit/' + unit.id);
+        } catch (e) { toast(e.message, 'err'); }
+      } },
+    ],
+  });
+}
+
+// ---- Transferir licença (reativação a partir de conta extinta)
+export function transferLicense(l) {
+  const db = store.db;
+  const from = get('accounts', l.accountId);
+  const target = h('select', null, accountOptions().filter((x) => !isGone(x)).map((x) => h('option', { value: x.id, selected: x.id === from?.parentId }, x.label)));
+  const unit = h('select');
+  const fill = () => unit.replaceChildren(h('option', { value: '' }, '—'), ...db.units.filter((u) => u.accountId === target.value).map((u) => ({ u, l: unitLabel(u) })).sort((x, y) => x.l.localeCompare(y.l, 'pt-BR')).map(({ u, l: lb }) => h('option', { value: u.id }, lb)));
+  target.addEventListener('change', fill);
+  fill();
+  const fld = (label, el) => h('label', { class: 'field wide' }, h('span', null, label), el);
+  modal('Transferir licença', h('div', null,
+    h('p', null, h('b', null, l.product), ` · ${l.qty || 1} un. · ${l.status || '—'}`, h('small', { class: 'block muted' }, `Hoje em: ${from ? from.name : '—'}${from?.vendorNo ? ' #' + from.vendorNo : ''}`)),
+    h('div', { class: 'form-grid' }, fld('Transferir para a conta', target), fld('Unidade que vai usar', unit)),
+    h('p', { class: 'muted small' }, 'Use quando a licença for reativada e transferida no portal. A origem fica registrada nas observações da licença.')), {
+    actions: [
+      { label: 'Cancelar', kind: 'ghost', onClick: (c) => c() },
+      { label: 'Transferir', kind: 'primary', onClick: (close) => {
+        const to = get('accounts', target.value);
+        if (!to) return toast('Escolha a conta', 'err');
+        const line = `Transferida de ${from ? from.name : '—'}${from?.vendorNo ? ' #' + from.vendorNo : ''} em ${fmt.date(today())}.`;
+        patch('licenses', l.id, { accountId: to.id, unitId: unit.value, notes: [l.notes, line].filter(Boolean).join('\n') });
+        close();
+        toast(`Licença transferida para ${to.name}`);
+      } },
+    ],
+  });
 }
 
 // ---- Pessoas & executivos
@@ -336,7 +384,7 @@ function licensesTab(a, s) {
   const db = store.db;
   const ids = new Set(familyIds(a));
   const showAll = new URLSearchParams(location.hash.split('?')[1] || '').get('exp') === '1';
-  const lic = db.licenses.filter((l) => ids.has(l.accountId) && (showAll || l.status !== 'Expirada'));
+  const lic = db.licenses.filter((l) => ids.has(l.accountId) && (showAll || l.status !== 'Expirada') && (a.defunct || !get('accounts', l.accountId)?.defunct));
   const nExp = db.licenses.filter((l) => ids.has(l.accountId) && l.status === 'Expirada').length;
   const mrp = db.mrp.filter((m) => ids.has(m.accountId));
   const sales = db.sales.filter((x) => ids.has(x.accountId));
@@ -344,7 +392,18 @@ function licensesTab(a, s) {
   const byFy = {};
   sales.forEach((x) => { const k = fyKey(x.date); byFy[k] = byFy[k] || { NB: 0, RR: 0 }; if (x.type !== 'Compliance') byFy[k][x.type] += Number(x.value) || 0; });
   const many = ids.size > 1;
+  const dormant = db.licenses.filter((l) => ids.has(l.accountId) && get('accounts', l.accountId)?.defunct);
   return h('div', null,
+    dormant.length ? section(`Licenças reativáveis (${dormant.length})`, h('small', { class: 'muted' }, 'licenças de contas extintas que podem ser reativadas e transferidas'),
+      table(dormant, [
+        { label: 'Conta extinta', sort: (l) => accNameOf(l.accountId), render: (l) => { const x = get('accounts', l.accountId); return h('div', null, h('b', null, x.name), h('small', { class: 'block muted' }, x.vendorNo ? '#' + x.vendorNo : '')); } },
+        { label: 'Produto', key: 'product', render: (l) => h('b', null, l.product) },
+        { label: 'Tipo', key: 'type' },
+        { label: 'Qtd', key: 'qty', cls: 'num' },
+        { label: 'Situação', key: 'status', render: (l) => badge(l.status || '—', 'muted') },
+        { label: 'Expirou', key: 'renewalDate', render: (l) => fmt.date(l.renewalDate) },
+        { label: '', render: (l) => h('button', { class: 'btn tiny', onclick: (e) => { e.stopPropagation(); transferLicense(l); } }, 'Transferir para…') },
+      ], { onRow: (l) => openForm('licenses', l), sort: { key: 'product', dir: 1 } })) : null,
     h('div', { class: 'toolbar' }, btn('＋ MRP', () => openForm('mrp', { accountId: a.id, period: quarterKey() }), 'primary'), btn('＋ Licença', () => openForm('licenses', { accountId: a.id })), btn('＋ Venda', () => openForm('sales', { accountId: a.id, date: today() }))),
     section('Renovações (MRP — Maximum Renewal Possible)', h('small', { class: 'muted' }, D.cur), table(mrp, mrpCols(many), { onRow: (m) => openForm('mrp', m), sort: { key: 'period', dir: 1 }, empty: 'Nenhum MRP cadastrado.' })),
     section(`Licenças (${lic.length})`, nExp ? h('label', { class: 'small' }, h('input', { type: 'checkbox', checked: showAll, onchange: (e) => setParam('exp', e.target.checked ? '1' : '') }), ` mostrar ${nExp} expiradas`) : null,
