@@ -67,7 +67,7 @@ function sync() {
   const token = h('input', { type: 'password', value: g.token, placeholder: 'github_pat_…' });
   const auto = h('input', { type: 'checkbox', checked: g.autoSync !== false });
   const brief = h('input', { type: 'checkbox', checked: g.briefing !== false });
-  const read = () => ({ owner: owner.value.trim(), repo: repo.value.trim(), branch: branch.value.trim() || 'main', path: path.value.trim() || 'data/vault.json', token: token.value.trim(), autoSync: auto.checked, briefing: brief.checked });
+  const read = () => ({ owner: owner.value.trim(), repo: repo.value.trim(), branch: branch.value.trim() || 'main', path: path.value.trim() || 'data/vault.json', token: token.value.trim(), autoSync: auto.checked, briefing: brief.checked, digestRepo: g.digestRepo || 'ams', digestPath: g.digestPath || 'data/d.json', digestKey: g.digestKey || '' });
   const st = S.store.syncState;
   return h('div', null,
     section('Repositório', null,
@@ -106,7 +106,13 @@ function sync() {
       h('dt', null, 'Último envio'), h('dd', null, st.lastPush ? fmt.dt(st.lastPush) : '—'),
       h('dt', null, 'Último download'), h('dd', null, st.lastPull ? fmt.dt(st.lastPull) : '—'),
       h('dt', null, 'Alterações pendentes desde'), h('dd', null, st.pendingSince ? fmt.dt(st.pendingSince) : '—'),
-      h('dt', null, 'Último erro'), h('dd', null, S.store.syncError || '—'))),
+      h('dt', null, 'Último erro'), h('dd', null, S.store.syncError || '—'),
+      h('dt', null, 'Resumo do e-mail'), h('dd', null, S.store.briefingStatus ? (S.store.briefingStatus.error ? 'erro: ' + S.store.briefingStatus.error : 'enviado ' + fmt.dt(S.store.briefingStatus.at)) : '— (será enviado na próxima sincronização)'))),
+    section('Chave do resumo para o e-mail diário', null,
+      h('p', { class: 'muted small' }, `O resumo também vai cifrado (AES-256) para ${g.owner || 'seu-usuario'}/${g.digestRepo || 'ams'} › ${g.digestPath || 'data/d.json'}, onde a tarefa agendada consegue ler. Só quem tem esta chave consegue abrir. Ela não é a senha do cofre. Copie e envie ao Claude para configurar a tarefa.`),
+      h('div', { class: 'row-inline' },
+        h('input', { type: 'password', value: S.ensureDigestKey(), readonly: true, style: 'flex:1' }),
+        h('button', { type: 'button', class: 'btn small ghost', onclick: () => copyText(S.store.db.settings.github.digestKey) }, 'Copiar chave'))),
   );
 }
 

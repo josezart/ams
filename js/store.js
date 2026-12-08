@@ -51,7 +51,7 @@ export function defaultSettings() {
       'Alvo': { contact: 30, tech: 0 },
     },
     team: [],
-    github: { owner: '', repo: '', branch: 'main', path: 'data/vault.json', token: '', autoSync: true, briefing: true },
+    github: { owner: '', repo: '', branch: 'main', path: 'data/vault.json', token: '', autoSync: true, briefing: true, digestRepo: 'ams', digestPath: 'data/d.json', digestKey: '' },
     dismissed: {},
   };
 }
@@ -691,9 +691,36 @@ async function pushBriefingIfChanged(g) {
     const { generatedAt, ...rest } = b;
     const json = JSON.stringify(rest);
     if (json === lastBriefingJson) return;
-    await gh.pushBriefing(g, b);
-    lastBriefingJson = json;
+    store.briefingStatus = { at: null, error: null };
+    let err = null;
+    try { await gh.pushBriefing(g, b); } catch (e) { err = e.message; }
+    try { await pushDigestEncrypted(g, b); } catch (e) { err = err ? `${err} · ${e.message}` : e.message; }
+    store.briefingStatus = { at: new Date().toISOString(), error: err };
+    if (!err) lastBriefingJson = json;
+    emit(true);
   } catch (e) {
     console.warn('Resumo do e-mail não enviado:', e.message);
   }
+}
+
+// Chave própria do resumo cifrado (32 bytes, base64). Gerada uma vez e guardada dentro do cofre.
+export function ensureDigestKey() {
+  const g = store.db.settings.github;
+  if (!g.digestKey) {
+    const b = crypto.getRandomValues(new Uint8Array(32));
+    g.digestKey = btoa(String.fromCharCode(...b));
+    store.db.meta.settingsAt = new Date().toISOString();
+    setTimeout(() => save(), 0); // grava a chave no cofre (e sincroniza)
+  }
+  return g.digestKey;
+}
+async function pushDigestEncrypted(g, briefing) {
+  if (!g.digestRepo) return;
+  const keyB64 = ensureDigestKey();
+  const raw = Uint8Array.from(atob(keyB64), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(briefing))));
+  const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+  await gh.pushDigestPublic(g, g.owner, g.digestRepo, g.digestPath || 'data/d.json', { v: 1, alg: 'AES-256-GCM', iv: b64(iv), ct: b64(ct) });
 }

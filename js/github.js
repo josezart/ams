@@ -104,3 +104,16 @@ export async function pushBriefing(g, obj) {
   if (!r.ok) throw new Error(`Falha ao enviar o resumo (${r.status})`);
   return true;
 }
+
+// Cópia CRIPTOGRAFADA do resumo para a tarefa agendada do e-mail (que não acessa o repositório privado).
+// Vai para o repositório do site (público), cifrada com AES-256-GCM e uma chave própria (não é a senha do cofre).
+export async function pushDigestPublic(g, owner, repo, path, payload) {
+  const tg = { ...g, owner, repo, path };
+  const sha = await currentSha(tg);
+  const body = { message: 'Atualiza cache', content: utf8ToB64(JSON.stringify(payload)), branch: 'main' };
+  if (sha) body.sha = sha;
+  const r = await fetch(api(tg), { method: 'PUT', headers: headers(g, { 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+  if (r.status === 403 || r.status === 404) throw new Error(`O token não tem permissão de escrita em ${owner}/${repo} (inclua esse repositório no token, Contents: Read and write)`);
+  if (!r.ok) throw new Error(`Falha ao enviar o resumo cifrado (${r.status})`);
+  return true;
+}
