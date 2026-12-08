@@ -66,7 +66,8 @@ function sync() {
   const path = h('input', { value: g.path || 'data/vault.json' });
   const token = h('input', { type: 'password', value: g.token, placeholder: 'github_pat_…' });
   const auto = h('input', { type: 'checkbox', checked: g.autoSync !== false });
-  const read = () => ({ owner: owner.value.trim(), repo: repo.value.trim(), branch: branch.value.trim() || 'main', path: path.value.trim() || 'data/vault.json', token: token.value.trim(), autoSync: auto.checked });
+  const brief = h('input', { type: 'checkbox', checked: g.briefing !== false });
+  const read = () => ({ owner: owner.value.trim(), repo: repo.value.trim(), branch: branch.value.trim() || 'main', path: path.value.trim() || 'data/vault.json', token: token.value.trim(), autoSync: auto.checked, briefing: brief.checked });
   const st = S.store.syncState;
   return h('div', null,
     section('Repositório', null,
@@ -77,7 +78,8 @@ function sync() {
             h('button', { type: 'button', class: 'btn small ghost', onclick: (e) => { const show = token.type === 'password'; token.type = show ? 'text' : 'password'; e.target.textContent = show ? 'Ocultar' : 'Mostrar'; } }, 'Mostrar'),
             h('button', { type: 'button', class: 'btn small ghost', onclick: () => copyText(token.value) }, 'Copiar')),
           h('small', null, 'Guarde-o num gerenciador de senhas: ele é pedido (uma vez) no primeiro acesso de cada navegador novo. GitHub → Settings → Developer settings → Fine-grained tokens')),
-        h('label', { class: 'field check' }, auto, h('span', null, 'Enviar automaticamente a cada alteração'))),
+        h('label', { class: 'field check' }, auto, h('span', null, 'Enviar automaticamente a cada alteração')),
+        h('label', { class: 'field check wide' }, brief, h('span', null, 'Gerar resumo para o e-mail diário (data/briefing.json, sem criptografia, só neste repositório privado; sem e-mails, telefones nem CNPJ)'))),
       h('div', { class: 'toolbar' },
         btn('Salvar e testar', async () => {
           const cfg = read();

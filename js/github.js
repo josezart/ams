@@ -78,3 +78,29 @@ export async function testConnection(g) {
   if (j.permissions && !j.permissions.push) throw new Error('O token não tem permissão de escrita (Contents: Read and write)');
   return j;
 }
+
+// Resumo para o e-mail diário (data/briefing.json, sem criptografia, no MESMO repositório privado de dados).
+// Contém só o necessário para tarefas, renovações e prospecção; nada de e-mail, telefone, CNPJ, endereço ou token.
+export const BRIEFING_PATH = 'data/briefing.json';
+let privateChecked = null;
+export async function pushBriefing(g, obj) {
+  // Segurança: nunca grava o resumo num repositório público.
+  const key = `${g.owner}/${g.repo}`;
+  if (privateChecked?.key !== key) {
+    const r0 = await fetch(`https://api.github.com/repos/${encodeURIComponent(g.owner)}/${encodeURIComponent(g.repo)}`, { headers: headers(g), cache: 'no-store' });
+    if (!r0.ok) throw new Error(`GitHub respondeu ${r0.status}`);
+    privateChecked = { key, ok: (await r0.json()).private === true };
+  }
+  if (!privateChecked.ok) throw new Error('Repositório de dados é público: resumo NÃO enviado');
+  const bg = { ...g, path: BRIEFING_PATH };
+  const sha = await currentSha(bg);
+  const body = {
+    message: `Atualiza resumo (${new Date().toLocaleString('pt-BR')})`,
+    content: utf8ToB64(JSON.stringify(obj, null, 1)),
+    branch: g.branch || 'main',
+  };
+  if (sha) body.sha = sha;
+  const r = await fetch(api(bg), { method: 'PUT', headers: headers(g, { 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`Falha ao enviar o resumo (${r.status})`);
+  return true;
+}

@@ -51,7 +51,7 @@ export function defaultSettings() {
       'Alvo': { contact: 30, tech: 0 },
     },
     team: [],
-    github: { owner: '', repo: '', branch: 'main', path: 'data/vault.json', token: '', autoSync: true },
+    github: { owner: '', repo: '', branch: 'main', path: 'data/vault.json', token: '', autoSync: true, briefing: true },
     dismissed: {},
   };
 }
@@ -386,6 +386,7 @@ export async function pushNow() {
     store.syncState.pendingSince = null;
     store.syncState.lastPush = new Date().toISOString();
     saveSync();
+    pushBriefingIfChanged(g);
   } catch (e) {
     store.syncError = e.message;
     throw e;
@@ -661,3 +662,38 @@ export function applyMapPackage(pkg, { dryRun = false } = {}) {
 }
 export const syncPending = () => !!store.syncState.pendingSince;
 export { today };
+
+// ---------- Resumo para o e-mail diário (data/briefing.json) ----------
+// Cópia reduzida e SEM criptografia, gravada no repositório de dados (privado) a cada envio,
+// para a tarefa agendada do e-mail matinal ler tarefas, renovações, mapa das contas e pré-pipeline.
+const BRIEFING_OMIT = {
+  accounts: ['cnpj', 'legalName', 'address', 'lat', 'lng', 'vendorNo'],
+  contacts: ['email', 'phone'],
+};
+const BRIEFING_COLLECTIONS = ['accounts', 'units', 'contacts', 'mrp', 'prospects', 'tasks', 'interactions', 'engagements', 'techActivities', 'trials', 'referrals', 'quotas', 'plans'];
+export function buildBriefing(db = store.db) {
+  const out = { generatedAt: new Date().toISOString(), note: 'Resumo do AMS para o e-mail diário. Gerado automaticamente; não editar.' };
+  for (const c of BRIEFING_COLLECTIONS) {
+    const omit = BRIEFING_OMIT[c] || [];
+    out[c] = (Array.isArray(db[c]) ? db[c] : []).map((r) => {
+      const o = {};
+      for (const [k, v] of Object.entries(r || {})) if (!omit.includes(k) && v !== '' && v != null) o[k] = v;
+      return o;
+    });
+  }
+  return out;
+}
+let lastBriefingJson = null;
+async function pushBriefingIfChanged(g) {
+  if (g.briefing === false) return;
+  try {
+    const b = buildBriefing();
+    const { generatedAt, ...rest } = b;
+    const json = JSON.stringify(rest);
+    if (json === lastBriefingJson) return;
+    await gh.pushBriefing(g, b);
+    lastBriefingJson = json;
+  } catch (e) {
+    console.warn('Resumo do e-mail não enviado:', e.message);
+  }
+}
