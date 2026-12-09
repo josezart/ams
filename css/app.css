@@ -498,3 +498,6 @@ i.pen.ok { background: #16a34a; } i.pen.info { background: #3b82f6; } i.pen.risk
 .caret-space { display: inline-block; width: 20px; flex: none; }
 .inline-check { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 .list li .pen { margin-right: 6px; }
+.mm-node { position: relative; }
+.mm-node.drop-before::before, .mm-node.drop-after::after { content: ""; position: absolute; left: -4px; right: 0; height: 3px; border-radius: 2px; background: var(--accent); }
+.mm-node.drop-before::before { top: -6px; } .mm-node.drop-after::after { bottom: -6px; }

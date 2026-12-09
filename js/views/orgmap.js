@@ -8,7 +8,9 @@ import { fmt } from '../util.js';
 import { go, setParam, quickLog, quickTask } from '../main.js';
 import { wsMatrix, cycleWs } from './accounts.js';
 
-const byName = (x, y) => (x.rec.name || '').localeCompare(y.rec.name || '', 'pt-BR');
+// Ordem manual (campo `order`, definido ao arrastar); sem ordem, vai para o fim em ordem alfabética.
+const ordOf = (n) => (n.rec.order == null || n.rec.order === '' ? Infinity : Number(n.rec.order));
+const byName = (x, y) => (ordOf(x) - ordOf(y)) || (x.rec.name || '').localeCompare(y.rec.name || '', 'pt-BR');
 const penKey = (v) => {
   const i = ENUMS.penetration.indexOf(v);
   return i === PEN.uses ? 'ok' : i === PEN.partial ? 'info' : i === PEN.competitor ? 'risk' : i === PEN.none ? 'warn' : 'muted';
@@ -69,30 +71,65 @@ const isDescendant = (node, maybeChildId) => {
 };
 
 // ---------- Mover arrastando ----------
-async function moveNode(dragId, target) {
+// Nó-pai no mapa (unidade-mãe, conta da unidade, ou posição/conta-mãe da subconta)
+function parentNodeOf(n) {
+  if (n.kind === 'unit') {
+    const p = n.rec.parentUnitId && get('units', n.rec.parentUnitId);
+    if (p) return unitNode(p);
+    const a = get('accounts', n.rec.accountId);
+    return a ? accNode(a) : null;
+  }
+  const u = n.rec.anchorUnitId && get('units', n.rec.anchorUnitId);
+  if (u) return unitNode(u);
+  const a = n.rec.parentId && get('accounts', n.rec.parentId);
+  return a ? accNode(a) : null;
+}
+// Mudanças para pendurar `drag` dentro de `target` (ou mensagem de erro)
+function placeUnder(drag, target) {
+  if (drag.kind === 'unit') return target.kind === 'unit' ? { parentUnitId: target.id, accountId: target.rec.accountId } : { parentUnitId: '', accountId: target.id };
+  const parentId = drag.rec.parentId;
+  if (target.kind === 'acc' && target.id === parentId) return { anchorUnitId: '' };
+  if (target.kind === 'unit' && target.rec.accountId === parentId) return { anchorUnitId: target.id };
+  return { error: 'Uma subconta só pode ficar sob a conta-mãe ou sob unidades da conta-mãe. Para mudar a conta-mãe, use “Editar conta”.' };
+}
+const sameParent = (drag, ch) => Object.entries(ch).every(([k, v]) => (drag.rec[k] || '') === (v || ''));
+function applyPlace(drag, ch) {
+  if (drag.kind === 'unit') {
+    if (ch.accountId !== drag.rec.accountId) subtreeUnitIds(drag.id).forEach((id) => id !== drag.id && patch('units', id, { accountId: ch.accountId }));
+    patch('units', drag.id, ch);
+  } else patch('accounts', drag.id, ch);
+}
+
+async function moveNode(dragId, target, where = 'inside') {
   const drag = findNode(dragId);
   if (!drag || drag.id === target.id) return;
   if (isDescendant(drag, target.id)) return toast('Não dá para mover um item para dentro dele mesmo', 'warn');
-  const tName = target.rec.name;
-  if (drag.kind === 'unit') {
-    const changes = target.kind === 'unit' ? { parentUnitId: target.id, accountId: target.rec.accountId } : { parentUnitId: '', accountId: target.id };
-    if (changes.parentUnitId === (drag.rec.parentUnitId || '') && changes.accountId === drag.rec.accountId) return;
-    if (!(await confirmBox(`Mover “${drag.rec.name}” para dentro de “${tName}”? As subunidades vão junto.`, 'Mover'))) return;
-    if (changes.accountId !== drag.rec.accountId) {
-      // subunidades acompanham a conta da unidade movida
-      subtreeUnitIds(drag.id).forEach((id) => id !== drag.id && patch('units', id, { accountId: changes.accountId }));
-    }
-    patch('units', drag.id, changes);
-  } else {
-    const parentId = drag.rec.parentId;
-    let changes;
-    if (target.kind === 'acc' && target.id === parentId) changes = { anchorUnitId: '' };
-    else if (target.kind === 'unit' && target.rec.accountId === parentId) changes = { anchorUnitId: target.id };
-    else return toast('Uma subconta só pode ficar sob a conta-mãe ou sob unidades da conta-mãe. Para mudar a conta-mãe, use “Editar conta”.', 'warn');
-    if (!(await confirmBox(`Posicionar a subconta “${drag.rec.name}” sob “${tName}”?`, 'Mover'))) return;
-    patch('accounts', drag.id, changes);
-  }
+  if (where !== 'inside') return reorderNode(drag, target, where);
+  const ch = placeUnder(drag, target);
+  if (ch.error) return toast(ch.error, 'warn');
+  if (sameParent(drag, ch)) return;
+  const msg = drag.kind === 'unit' ? `Mover “${drag.rec.name}” para dentro de “${target.rec.name}”? As subunidades vão junto.` : `Posicionar a subconta “${drag.rec.name}” sob “${target.rec.name}”?`;
+  if (!(await confirmBox(msg, 'Mover'))) return;
+  applyPlace(drag, ch);
   toast('Estrutura atualizada');
+}
+// Solta antes/depois de um irmão: muda a ordem (e o pai, se vier de outro ramo)
+async function reorderNode(drag, target, where) {
+  const parent = parentNodeOf(target);
+  if (!parent) return;
+  const ch = placeUnder(drag, parent);
+  if (ch.error) return toast(ch.error, 'warn');
+  const moving = !sameParent(drag, ch);
+  if (moving && !(await confirmBox(`Mover “${drag.rec.name}” para “${parent.rec.name}”, ${where === 'before' ? 'antes' : 'depois'} de “${target.rec.name}”?`, 'Mover'))) return;
+  if (moving) applyPlace(drag, ch);
+  const sibs = nodeChildren(parent).filter((x) => x.id !== drag.id);
+  const i = sibs.findIndex((x) => x.id === target.id);
+  sibs.splice(where === 'before' ? i : i + 1, 0, findNode(drag.id));
+  sibs.forEach((x, k) => {
+    const want = (k + 1) * 10;
+    if (Number(x.rec.order) !== want) patch(x.kind === 'unit' ? 'units' : 'accounts', x.id, { order: want });
+  });
+  toast(moving ? 'Estrutura atualizada' : 'Ordem atualizada');
 }
 
 // ---------- Nó ----------
@@ -129,9 +166,17 @@ function nodeEl(n, { open, selected, depth, onPick }) {
     el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', n.id); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); });
     el.addEventListener('dragend', () => el.classList.remove('dragging'));
   }
-  el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drop'); });
-  el.addEventListener('dragleave', () => el.classList.remove('drop'));
-  el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('drop'); moveNode(e.dataTransfer.getData('text/plain'), n); });
+  // Borda de cima/baixo = reordenar (linha azul); meio = colocar dentro (contorno tracejado). Raiz só aceita “dentro”.
+  const zone = (e) => {
+    if (!depth) return 'inside';
+    const r = el.getBoundingClientRect();
+    const y = (e.clientY - r.top) / r.height;
+    return y < 0.3 ? 'before' : y > 0.7 ? 'after' : 'inside';
+  };
+  const clear = () => el.classList.remove('drop', 'drop-before', 'drop-after');
+  el.addEventListener('dragover', (e) => { e.preventDefault(); const z = zone(e); clear(); el.classList.add(z === 'inside' ? 'drop' : 'drop-' + z); });
+  el.addEventListener('dragleave', clear);
+  el.addEventListener('drop', (e) => { e.preventDefault(); const z = zone(e); clear(); moveNode(e.dataTransfer.getData('text/plain'), n, z); });
   return el;
 }
 
@@ -226,7 +271,7 @@ export function nodePanel(n, root) {
           n.id === root.id ? null : btn('Abrir conta →', () => go(`#/account/${r.id}`), 'primary small'),
           btn('＋ Unidade', () => openForm('units', { accountId: r.id }), 'small'),
           btn('Editar conta', () => openForm('accounts', r), 'small ghost'))),
-      h('small', { class: 'muted' }, 'Clique numa unidade para abrir as subdivisões; ↗ abre a página dela. Arraste um item sobre outro para mudar a estrutura.'));
+      h('small', { class: 'muted' }, 'Clique numa unidade para abrir as subdivisões; ↗ abre a página dela. Arraste um cartão: soltando no meio de outro, ele vai para dentro; soltando na borda de cima ou de baixo, muda a ordem.'));
   }
   const c = unitCounts(r);
   const leader = r.leaderId && db.contacts.find((x) => x.id === r.leaderId);
