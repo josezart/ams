@@ -1,5 +1,5 @@
 import { store, patch } from '../store.js';
-import { h, section, openForm, btn, tabs, kpi, badge, table, dueBadge } from '../ui.js';
+import { h, section, openForm, btn, tabs, kpi, badge, table, dueBadge, makeSortable, manualOrder, saveOrder, toast } from '../ui.js';
 import { whitespaceRow, accName, meddicScore, isOpenPre, unitName, childrenOf, isGone } from '../engine.js';
 import { ENUMS, PILLARS } from '../schema.js';
 import { today, daysBetween, fmt } from '../util.js';
@@ -12,7 +12,7 @@ export default function prepipelineView({ params }) {
   const tab = params.tab || 'board';
   return h('div', { class: 'page' },
     h('div', { class: 'page-head' },
-      h('div', null, h('h1', null, 'Pré-pipeline'), h('p', { class: 'muted' }, 'Tudo o que vem antes de virar oportunidade no Salesforce: hipóteses, whitespaces, sementes e qualificação.')),
+      h('div', null, h('h1', null, 'Pré-pipeline'), h('p', { class: 'muted' }, 'Tudo o que vem antes de virar oportunidade no Salesforce: hipóteses, whitespaces, sementes e qualificação. Arraste os cartões para mudar de estágio ou de ordem.')),
       h('div', { class: 'actions' }, btn('＋ ' + D.refAdd, () => openForm('referrals', {})), btn('＋ Iniciativa', () => openForm('prospects', {}), 'primary'))),
     tabs([['board', 'Quadro por estágio'], ['list', 'Lista'], ['whitespace', 'Whitespace da carteira'], ['research', 'Pesquisa de fora para dentro'], ['referrals', D.refTab]], tab, (k) => setParam('tab', k)),
     tab === 'referrals' ? referralsTab(params) : tab === 'whitespace' ? whitespace() : tab === 'research' ? research() : tab === 'list' ? list(params) : board(params),
@@ -46,19 +46,31 @@ function board(params) {
     ),
     filters(params),
     h('div', { class: 'kanban wide' }, stages.map((st) => {
-      const l = all.filter((p) => p.stage === st);
-      return h('div', { class: 'col' + (st === '✓ No Salesforce' ? ' dim' : '') },
+      const l = all.filter((p) => p.stage === st).sort(manualOrder());
+      const col = h('div', { class: 'col' + (st === '✓ No Salesforce' ? ' dim' : '') },
         h('div', { class: 'col-head' }, st, h('span', { class: 'count' }, l.length)),
         h('small', { class: 'muted block col-sum' }, fmt.usd(sum(l))),
         l.map((p) => {
           const idle = daysBetween((p.updatedAt || p.createdAt || today()).slice(0, 10), today());
-          return h('div', { class: 'task', onclick: () => openForm('prospects', p) },
+          return h('div', {
+            class: 'task', 'data-id': p.id, draggable: 'true', onclick: () => openForm('prospects', p),
+            ondragstart: (e) => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'move'; e.currentTarget.classList.add('dragging'); document.body.classList.add('task-dragging'); },
+            ondragend: (e) => { e.currentTarget.classList.remove('dragging'); document.body.classList.remove('task-dragging'); document.querySelectorAll('.col.drop-over').forEach((c) => c.classList.remove('drop-over')); },
+          },
             h('b', null, p.title),
             h('small', { class: 'block muted' }, [accName(p.accountId), p.unitId && unitName(p.unitId)].filter(Boolean).join(' › ')),
             h('div', { class: 'task-meta' }, p.potential ? h('span', null, fmt.usd(p.potential)) : null, p.targetQuarter ? h('small', null, '⏱ ' + p.targetQuarter.replace('FY20', 'FY').replace('-T', ' Q')) : null, meddicBar(p), idle > 21 && st !== '✓ No Salesforce' ? badge(`parada ${idle}d`, 'warn') : null),
             p.nextStep ? h('small', { class: 'block' }, '→ ', p.nextStep, ' ', p.nextStepDate ? dueBadge(p.nextStepDate) : null) : null,
             st !== '✓ No Salesforce' ? h('div', { class: 'task-actions' }, h('button', { class: 'btn tiny ghost', onclick: (e) => { e.stopPropagation(); patch('prospects', p.id, { stage: next(st) }); } }, 'avançar →')) : (p.sfOpp ? h('small', { class: 'muted' }, 'SF: ' + p.sfOpp) : null));
         }));
+      makeSortable(col, st, (dragId, stage, ids) => {
+        const p = store.db.prospects.find((x) => x.id === dragId);
+        if (!p) return;
+        const moving = p.stage !== stage;
+        saveOrder('prospects', ids, dragId, moving ? { stage } : {});
+        if (moving) toast(`“${p.title}” → ${stage}`);
+      });
+      return col;
     })),
     (() => {
       const parked = all.filter((p) => ['Pausado', 'Descartado'].includes(p.stage));

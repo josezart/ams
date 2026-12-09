@@ -1,5 +1,5 @@
 // Componentes de interface: elementos, modal, formulários, tabelas, abas.
-import { store, upsert, remove, all } from './store.js';
+import { store, upsert, remove, all, patch } from './store.js';
 import { FIELDS, ENTITIES, DEFAULTS, PRODUCTS, QUARTERS, FAMILIES } from './schema.js';
 import { fmt, norm, today } from './util.js';
 import { D } from './domain.js';
@@ -415,6 +415,55 @@ export function openForm(entity, rec = {}, { title, onSaved, extra } = {}) {
   });
   modal(title || `${isNew ? 'Novo' : 'Editar'}: ${ENTITIES[entity].label}`, body, { actions, wide: FIELDS[entity].length > 9 });
   return f;
+}
+
+// ---------- Arrastar para ordenar / mover cartões entre colunas ----------
+// Cartões precisam de data-id e draggable. Soltar na metade de cima de um cartão = antes dele; de baixo = depois; no vazio = no fim.
+export function makeSortable(col, colKey, onDrop) {
+  const clear = () => document.querySelectorAll('.drop-before, .drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+  const spot = (e) => {
+    const card = e.target.closest && e.target.closest('[data-id]');
+    if (!card || !col.contains(card)) return null;
+    const r = card.getBoundingClientRect();
+    return { card, before: e.clientY < r.top + r.height / 2 };
+  };
+  col.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    col.classList.add('drop-over');
+    clear();
+    const sp = spot(e);
+    if (sp) sp.card.classList.add(sp.before ? 'drop-before' : 'drop-after');
+  });
+  col.addEventListener('dragleave', (e) => { if (!col.contains(e.relatedTarget)) { col.classList.remove('drop-over'); clear(); } });
+  col.addEventListener('drop', (e) => {
+    e.preventDefault();
+    col.classList.remove('drop-over');
+    const sp = spot(e);
+    clear();
+    const dragId = e.dataTransfer.getData('text/plain');
+    const ids = [...col.querySelectorAll('[data-id]')].map((x) => x.dataset.id).filter((id) => id !== dragId);
+    let i = sp ? ids.indexOf(sp.card.dataset.id) + (sp.before ? 0 : 1) : ids.length;
+    if (i < 0) i = ids.length;
+    ids.splice(i, 0, dragId);
+    onDrop(dragId, colKey, ids);
+  });
+}
+// Ordem manual: registros sem `order` (novos) ficam no topo; depois os ordenados.
+export const manualOrder = (fallback = () => 0) => (a, b) => {
+  const oa = a.order == null || a.order === '' ? -Infinity : Number(a.order);
+  const ob = b.order == null || b.order === '' ? -Infinity : Number(b.order);
+  return oa === ob ? fallback(a, b) : oa - ob;
+};
+// Grava a nova ordem da coluna (10, 20, 30…) e as mudanças extras do item arrastado.
+export function saveOrder(coll, ids, dragId, extra = {}) {
+  ids.forEach((id, k) => {
+    const rec = store.db[coll].find((r) => r.id === id);
+    if (!rec) return;
+    const want = (k + 1) * 10;
+    const ch = id === dragId ? { ...extra, order: want } : Number(rec.order) !== want ? { order: want } : null;
+    if (ch) patch(coll, id, ch);
+  });
 }
 
 export function section(title, actions, ...content) {

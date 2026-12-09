@@ -1,5 +1,5 @@
 import { store, all, upsert, patch, setSettings, save } from '../store.js';
-import { h, section, btn, badge, openForm, kpi, toast, dueBadge, accountOptions, calendarUrl } from '../ui.js';
+import { h, section, btn, badge, openForm, kpi, toast, dueBadge, accountOptions, calendarUrl, makeSortable, manualOrder, saveOrder } from '../ui.js';
 import { suggestions, accName } from '../engine.js';
 import { ENUMS, SALES_CATEGORIES, WEEK_REVIEW } from '../schema.js';
 import { fmt, today, addDays, weekStart } from '../util.js';
@@ -81,18 +81,15 @@ export default function weekView({ params }) {
   );
   const prioRank = { Alta: 0, Média: 1, Baixa: 2 };
   const columns = ENUMS.taskStatus.map((st) => {
-    const list = allT.filter((t) => (t.status || 'A fazer') === st).sort((a, b) => (prioRank[a.priority] ?? 3) - (prioRank[b.priority] ?? 3) || (a.due || 'z').localeCompare(b.due || 'z'));
-    return h('div', {
-      class: 'col', 'data-status': st,
-      ondragover: (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; e.currentTarget.classList.add('drop-over'); },
-      ondragleave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('drop-over'); },
-      ondrop: (e) => {
-        e.preventDefault();
-        e.currentTarget.classList.remove('drop-over');
-        const t = allT.find((x) => x.id === e.dataTransfer.getData('text/plain'));
-        if (t) moveTask(t, st, carry.includes(t));
-      },
-    }, h('div', { class: 'col-head' }, st, h('span', { class: 'count' }, list.length)), list.map((t) => taskCard(t, carry.includes(t))));
+    const list = allT.filter((t) => (t.status || 'A fazer') === st).sort(manualOrder((a, b) => (prioRank[a.priority] ?? 3) - (prioRank[b.priority] ?? 3) || (a.due || 'z').localeCompare(b.due || 'z')));
+    const col = h('div', { class: 'col', 'data-status': st }, h('div', { class: 'col-head' }, st, h('span', { class: 'count' }, list.length)), list.map((t) => taskCard(t, carry.includes(t))));
+    makeSortable(col, st, (dragId, status, ids) => {
+      const t = allT.find((x) => x.id === dragId);
+      if (!t) return;
+      const moving = (t.status || 'A fazer') !== status;
+      saveOrder('tasks', ids, dragId, moving ? { status, doneAt: status === 'Feito' ? today() : null, ...(carry.includes(t) ? { week: ws } : {}) } : {});
+    });
+    return col;
   });
 
   // Revisão semanal

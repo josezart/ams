@@ -501,3 +501,8 @@ i.pen.ok { background: #16a34a; } i.pen.info { background: #3b82f6; } i.pen.risk
 .mm-node { position: relative; }
 .mm-node.drop-before::before, .mm-node.drop-after::after { content: ""; position: absolute; left: -4px; right: 0; height: 3px; border-radius: 2px; background: var(--accent); }
 .mm-node.drop-before::before { top: -6px; } .mm-node.drop-after::after { bottom: -6px; }
+.task { position: relative; }
+.task[draggable=true] { cursor: grab; }
+.task.dragging { opacity: .45; }
+.task.drop-before::before, .task.drop-after::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: var(--accent); }
+.task.drop-before::before { top: -6px; } .task.drop-after::after { bottom: -6px; }
