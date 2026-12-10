@@ -1,6 +1,6 @@
 // Inicialização, login, layout e rotas.
 import * as S from './store.js';
-import { h, modal, toast, buildForm, copyText, accountOptions } from './ui.js';
+import { h, modal, toast, buildForm, copyText, accountOptions, formGuard, openForm, confirmBox } from './ui.js';
 import { today, addDays, weekStart, fmt, norm } from './util.js';
 import { accName, contactName } from './engine.js';
 import dashboard from './views/dashboard.js';
@@ -253,14 +253,18 @@ export function quickLog(preset = {}) {
     h('label', { class: 'field check' }, mkTask, h('span', null, 'Criar tarefa de follow-up na semana da data de follow-up')),
     h('label', { class: 'field check' }, mkTech, h('span', null, 'Também registrar como atividade técnica:'), techType),
   );
-  modal('Registro rápido de interação', h('div', null, f.el, extra), {
+  const body = h('div', null, f.el, extra);
+  const guard = formGuard(f, body, { kind: 'quickLog', title: 'Registro rápido de interação' });
+  modal('Registro rápido de interação', body, {
     wide: true,
+    guard,
     actions: [
-      { label: 'Cancelar', kind: 'ghost', onClick: (c) => c() },
+      { label: 'Cancelar', kind: 'ghost', guarded: true, onClick: (c) => c() },
       {
         label: 'Salvar', kind: 'primary',
         onClick: (close) => {
           if (!f.validate()) return;
+          guard.done();
           const rec = S.upsert('interactions', f.read());
           if (mkTask.checked && rec.followUpDate) {
             S.upsert('tasks', { title: `Follow-up: ${rec.subject}`, accountId: rec.accountId, prospectId: rec.prospectId, category: 'Relacionamento', priority: 'Alta', status: 'A fazer', week: weekStart(rec.followUpDate), due: rec.followUpDate, estMin: 30, linkInteraction: rec.id });
@@ -371,8 +375,23 @@ function scheduleRender(statusOnly, external) {
 }
 
 let started = false;
+// Rascunho que ficou para trás (aba fechada, queda de energia, computador desligado): oferece retomar.
+async function offerDraft() {
+  const d = await S.loadDraft();
+  if (!d || !d.values) return;
+  document.getElementById('draft-bar')?.remove();
+  const v = d.values;
+  const what = [d.title, v.accountId && accName(v.accountId), v.subject || v.title || v.name].filter(Boolean).join(' · ');
+  const bar = h('div', { id: 'draft-bar', class: 'draft-bar' },
+    h('span', null, '📝 Rascunho não salvo: ', h('b', null, what || 'formulário'), h('small', { class: 'muted' }, ' · ' + (d.at ? fmt.dt(d.at) : ''))),
+    h('button', { class: 'btn small primary', onclick: () => { bar.remove(); d.kind === 'quickLog' ? quickLog(v) : openForm(d.entity, v); } }, 'Retomar'),
+    h('button', { class: 'btn small ghost', onclick: async () => { if (await confirmBox('Descartar este rascunho?', 'Descartar')) { S.clearDraft(); bar.remove(); } } }, 'Descartar'));
+  document.body.append(bar);
+}
+
 function startApp() {
   shell();
+  offerDraft();
   if (!started) {
     started = true;
     S.subscribe(scheduleRender);

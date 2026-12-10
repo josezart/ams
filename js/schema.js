@@ -19,7 +19,7 @@ export const ENUMS = {
   preSource: ['Whitespace', 'Relatório de uso', 'Avaliação', 'Treinamento', 'Champion / usuário', 'Executivo', 'Evento', 'Notícia / edital / fomento', 'Renovação (upsell)', 'Deslocar concorrente', 'Indicação', 'Pesquisa de mercado'],
   direction: ['Fora → dentro', 'Dentro → fora'],
   interactionType: ['Visita presencial', 'Reunião online', 'Ligação', 'E-mail', 'WhatsApp', 'Evento', 'Almoço / café', 'Interno'],
-  contactRole: ['Usuário', 'Usuário-chave', 'Champion', 'Influenciador', 'Gerente', 'Diretor', 'Decisor (Economic Buyer)', 'Compras / Jurídico', 'Fundação / Financiador', 'TI', 'Detrator'],
+  contactRole: ['Usuário', 'Usuário-chave', 'Champion', 'Influenciador', 'Gerente', 'Diretor', 'Decisor (Economic Buyer)', 'Technical Buyer', 'Compras / Jurídico', 'Fundação / Financiador', 'TI', 'Detrator'],
   contactLevel: ['Operacional', 'Técnico', 'Gerencial', 'Executivo'],
   techType: ['Prova de conceito (PoC)', 'Apresentação técnica', 'Sessão técnica / hands-on', 'Treinamento', 'Visita técnica', 'Workshop', 'Benchmark', 'Webinar', 'Mentoria', 'Levantamento técnico', 'Usage report', 'Suporte / chamado'],
   techStatus: ['Planejada', 'Realizada', 'Cancelada'],

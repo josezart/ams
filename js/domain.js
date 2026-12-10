@@ -57,6 +57,17 @@ function replaceArray(arr, items) {
   arr.splice(0, arr.length, ...items);
 }
 
+// Valores acrescentados depois que o pacote foi feito: entram mesmo quando o pacote traz a lista inteira.
+// Vão depois da posição indicada para não deslocar os índices usados pela lógica (ex.: contactRole[4..6]).
+const ENUM_ADDS = { contactRole: [['Technical Buyer', 6]] };
+export function ensureEnumAdds() {
+  for (const [k, adds] of Object.entries(ENUM_ADDS)) {
+    const arr = ENUMS[k];
+    if (!arr) continue;
+    adds.forEach(([v, after]) => { if (!arr.includes(v)) arr.splice(Math.min(after + 1, arr.length), 0, v); });
+  }
+}
+
 export function applyDomain(pack) {
   if (!pack || typeof pack !== 'object') return false;
   Object.assign(D, NEUTRAL, pack.strings || {});
@@ -64,6 +75,7 @@ export function applyDomain(pack) {
     if (!ENUMS[k]) ENUMS[k] = [];
     replaceArray(ENUMS[k], items);
   }
+  ensureEnumAdds();
   replaceArray(PILLARS, pack.pillars);
   replaceArray(FAMILY_GROUPS, pack.familyGroups);
   replaceArray(FAMILIES, pack.families);

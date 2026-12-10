@@ -575,6 +575,28 @@ const FIELD_KEYS = {
   contacts: ['unitId'], licenses: ['unitId'], prospects: ['unitId'], interactions: ['unitId'], techActivities: ['unitId'],
   trials: ['unitId'], trainings: ['unitId'], engagements: ['unitId'], referrals: ['unitId'],
 };
+// ---------- Rascunho de formulário (protege contra fechar sem querer ou o computador desligar) ----------
+// Um rascunho por vez, cifrado com a mesma chave do cofre e guardado só neste navegador.
+const DRAFT_KEY = 'ams.draft';
+let draftTimer = null;
+export function saveDraft(d) {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(async () => {
+    if (!store.keyCtx) return;
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(await encryptVault({ ...d, at: new Date().toISOString() }, store.keyCtx))); } catch { /* sem espaço: ignora */ }
+  }, 700);
+}
+export function clearDraft() {
+  clearTimeout(draftTimer);
+  try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignora */ }
+}
+export async function loadDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw || !store.keyCtx) return null;
+    return await decryptWithKey(JSON.parse(raw), store.keyCtx);
+  } catch { return null; }
+}
 export function setSettings(changes) {
   store.db.settings = { ...store.db.settings, ...changes };
   store.db.meta.settingsAt = new Date().toISOString();

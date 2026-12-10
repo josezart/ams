@@ -1,5 +1,5 @@
 // Componentes de interface: elementos, modal, formulários, tabelas, abas.
-import { store, upsert, remove, all, patch } from './store.js';
+import { store, upsert, remove, all, patch, saveDraft, clearDraft } from './store.js';
 import { FIELDS, ENTITIES, DEFAULTS, PRODUCTS, QUARTERS, FAMILIES } from './schema.js';
 import { fmt, norm, today } from './util.js';
 import { D } from './domain.js';
@@ -40,33 +40,66 @@ export function toast(msg, kind = 'ok') {
 }
 
 // ---------- Modal ----------
-export function modal(title, body, { actions = [], wide = false, onClose } = {}) {
+const modalStack = [];
+// guard = { dirty: () => bool }: ao fechar por Esc, ✕, clique fora ou Cancelar com algo preenchido, pede confirmação.
+export function modal(title, body, { actions = [], wide = false, onClose, guard } = {}) {
   const close = () => {
     back.remove();
+    const i = modalStack.indexOf(back);
+    if (i >= 0) modalStack.splice(i, 1);
     document.removeEventListener('keydown', onKey);
     onClose && onClose();
   };
-  const onKey = (e) => e.key === 'Escape' && close();
-  const back = h('div', { class: 'modal-back', onmousedown: (e) => e.target === back && close() },
+  let asking = false;
+  const tryClose = async () => {
+    if (guard && guard.dirty()) {
+      if (asking) return;
+      asking = true;
+      const ok = await confirmBox('Fechar sem salvar? O que foi preenchido neste formulário será descartado.', 'Descartar');
+      asking = false;
+      if (!ok) return;
+      guard.onDiscard && guard.onDiscard();
+    }
+    close();
+  };
+  // Só o modal de cima responde ao Esc (evita fechar o formulário junto com a confirmação).
+  const onKey = (e) => { if (e.key === 'Escape' && modalStack[modalStack.length - 1] === back) { e.preventDefault(); tryClose(); } };
+  const back = h('div', { class: 'modal-back', onmousedown: (e) => e.target === back && tryClose() },
     h('div', { class: 'modal' + (wide ? ' wide' : '') },
-      h('div', { class: 'modal-head' }, h('h3', null, title), h('button', { class: 'icon-btn', title: 'Fechar', onclick: close }, '✕')),
+      h('div', { class: 'modal-head' }, h('h3', null, title), h('button', { class: 'icon-btn', title: 'Fechar', onclick: tryClose }, '✕')),
       h('div', { class: 'modal-body' }, body),
-      actions.length ? h('div', { class: 'modal-foot' }, actions.map((a) => h('button', { class: 'btn ' + (a.kind || ''), onclick: () => a.onClick(close) }, a.label))) : null,
+      actions.length ? h('div', { class: 'modal-foot' }, actions.map((a) => h('button', { class: 'btn ' + (a.kind || ''), onclick: () => a.onClick(a.guarded ? tryClose : close) }, a.label))) : null,
     ),
   );
   document.addEventListener('keydown', onKey);
   document.body.append(back);
-  const first = back.querySelector('input:not([type=checkbox]),textarea,select');
+  modalStack.push(back);
+  const first = back.querySelector('input:not([type=checkbox]):not([type=hidden]),textarea,select:not(.hidden-select)');
   first && setTimeout(() => first.focus(), 30);
   return close;
 }
+
+// Liga um formulário à proteção contra perda: confirmação ao fechar + rascunho cifrado salvo enquanto digita.
+// kind = 'form' (openForm) ou 'quickLog'. Devolve o guard para o modal e a função que limpa o rascunho.
+export function formGuard(f, root, draftInfo) {
+  const snap = () => JSON.stringify(f.read());
+  let initial = null;
+  setTimeout(() => { initial = snap(); }, 0);
+  const dirty = () => initial !== null && snap() !== initial;
+  const onEdit = () => { if (dirty()) saveDraft({ ...draftInfo, values: f.read() }); };
+  root.addEventListener('input', onEdit);
+  root.addEventListener('change', onEdit);
+  return { dirty, onDiscard: clearDraft, done: clearDraft };
+}
+
 export function confirmBox(msg, okLabel = 'Confirmar') {
   return new Promise((res) => {
     modal('Confirmar', h('p', null, msg), {
       actions: [
         { label: 'Cancelar', onClick: (c) => (c(), res(false)) },
-        { label: okLabel, kind: 'danger', onClick: (c) => (c(), res(true)) },
+        { label: okLabel, kind: 'danger', onClick: (c) => (res(true), c()) },
       ],
+      onClose: () => res(false), // Esc, ✕ ou clique fora = cancelar
     });
   });
 }
@@ -207,7 +240,8 @@ export function buildForm(entity, rec) {
     const list = all('contacts').filter((c) => !accId || fam.has(c.accountId)).sort((a, b) => (a.name || '').localeCompare(b.name, 'pt-BR'));
     sel.innerHTML = '';
     if (!multi) sel.append(h('option', { value: '' }, '—'));
-    list.forEach((c) => sel.append(h('option', { value: c.id, selected: multi ? (value || []).includes(c.id) : value === c.id }, c.name + (c.title ? ` · ${c.title}` : ''))));
+    list.forEach((c) => sel.append(h('option', { value: c.id, selected: multi ? (value || []).includes(c.id) : value === c.id, 'data-name': c.name || '', 'data-title': c.title || '' }, c.name + (c.title ? ` · ${c.title}` : ''))));
+    sel._refresh && sel._refresh();
   };
   const familyIdsOf = (accId) => {
     const ids = new Set([accId]);
@@ -280,10 +314,63 @@ export function buildForm(entity, rec) {
         input = h('select', { id });
         contactSelects.push([input, false]);
         break;
-      case 'contacts':
-        input = h('select', { id, multiple: true, size: 4 });
+      case 'contacts': {
+        // Guarda os ids num <select multiple> escondido; na tela, chips + busca por nome/cargo.
+        input = h('select', { id, multiple: true, class: 'hidden-select', style: { display: 'none' } });
         contactSelects.push([input, true]);
+        const sel = input;
+        const chips = h('span', { class: 'chips' });
+        const entry = h('input', { type: 'text', placeholder: 'buscar contato pelo nome ou cargo…', autocomplete: 'off' });
+        const drop = h('div', { class: 'picker-list' });
+        let hi = 0;
+        const opts = () => [...sel.options];
+        const renderChips = () => {
+          chips.innerHTML = '';
+          opts().filter((o) => o.selected).forEach((o) => chips.append(h('span', { class: 'chip' }, o.dataset.name || o.textContent,
+            h('button', { type: 'button', title: 'Remover', onclick: () => { o.selected = false; refresh(); sel.dispatchEvent(new Event('change', { bubbles: true })); entry.focus(); } }, '×'))));
+          entry.placeholder = opts().some((o) => o.selected) ? 'adicionar outro…' : 'buscar contato pelo nome ou cargo…';
+        };
+        const matches = () => {
+          const q = norm(entry.value.trim());
+          return opts().filter((o) => !o.selected && (!q || norm(o.textContent).includes(q))).slice(0, 8);
+        };
+        const pick = (o) => { o.selected = true; entry.value = ''; hi = 0; refresh(); sel.dispatchEvent(new Event('change', { bubbles: true })); entry.focus(); };
+        const renderDrop = () => {
+          const m = matches();
+          drop.innerHTML = '';
+          if (hi >= m.length) hi = Math.max(0, m.length - 1);
+          m.forEach((o, i) => drop.append(h('div', { class: 'picker-item' + (i === hi ? ' hi' : ''), onmousedown: (e) => { e.preventDefault(); pick(o); } },
+            h('b', null, o.dataset.name || o.textContent), o.dataset.title ? h('small', { class: 'muted' }, ' · ' + o.dataset.title) : null)));
+          const name = entry.value.trim();
+          if (name && !m.length) drop.append(h('div', { class: 'picker-item new', onmousedown: (e) => { e.preventDefault(); newContact(name); } }, `＋ Cadastrar “${name}” como contato`));
+          else if (!opts().length) drop.append(h('div', { class: 'picker-item muted' }, 'Escolha a conta para ver os contatos'));
+          drop.classList.toggle('open', document.activeElement === entry && drop.children.length > 0);
+        };
+        const newContact = (name) => {
+          const accId = getAcc();
+          openForm('contacts', { accountId: accId || '', name }, { onSaved: (c) => {
+            fillContacts(sel, true, [...opts().filter((o) => o.selected).map((o) => o.value), c.id]);
+            entry.value = '';
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+          } });
+        };
+        const refresh = () => { renderChips(); renderDrop(); };
+        sel._refresh = refresh;
+        entry.addEventListener('focus', renderDrop);
+        entry.addEventListener('blur', () => setTimeout(() => drop.classList.remove('open'), 120));
+        entry.addEventListener('input', () => { hi = 0; renderDrop(); });
+        entry.addEventListener('keydown', (e) => {
+          const m = matches();
+          if (e.key === 'ArrowDown') { e.preventDefault(); hi = Math.min(hi + 1, m.length - 1); renderDrop(); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); hi = Math.max(hi - 1, 0); renderDrop(); }
+          else if (e.key === 'Enter') { e.preventDefault(); if (m[hi]) pick(m[hi]); else if (entry.value.trim()) newContact(entry.value.trim()); }
+          else if (e.key === 'Backspace' && !entry.value) { const last = opts().filter((o) => o.selected).pop(); if (last) { last.selected = false; refresh(); } }
+          else if (e.key === 'Escape' && drop.classList.contains('open')) { e.stopPropagation(); drop.classList.remove('open'); }
+        });
+        input._widget = h('div', { class: 'picker-wrap' }, h('div', { class: 'multi-products', onclick: (e) => e.target === e.currentTarget && entry.focus() }, chips, entry), drop);
+        input._entry = entry;
         break;
+      }
       case 'team': {
         input = h('input', { id, type: 'text', value: v ?? '', list: 'dl_team' });
         if (!lists.querySelector('#dl_team')) lists.append(h('datalist', { id: 'dl_team' }, (store.db.settings.team || []).map((t) => h('option', { value: t.name }, t.role))));
@@ -338,6 +425,8 @@ export function buildForm(entity, rec) {
       ? h('label', { class: 'field check' + (f.wide ? ' wide' : '') }, input, h('span', null, f.label))
       : f.type === 'products'
         ? h('div', { class: 'field' + (f.wide ? ' wide' : '') }, h('span', null, f.label, f.required ? ' *' : ''), input, input._widget, h('small', null, f.hint || 'Pode escolher mais de um. Enter ou vírgula para adicionar; × para remover.'))
+        : f.type === 'contacts'
+          ? h('div', { class: 'field wide' }, h('span', null, f.label), input, input._widget, h('small', null, f.hint || 'Digite para buscar; Enter ou clique para adicionar; × para remover. Se não existir, dá para cadastrar na hora.'))
         : h('label', { class: 'field' + (f.wide || ['textarea', 'divisions', 'contacts'].includes(f.type) ? ' wide' : '') }, h('span', null, f.label, f.required ? ' *' : ''), input, f.hint ? h('small', null, f.hint) : null);
     form.append(wrap);
   }
@@ -397,23 +486,28 @@ export function openForm(entity, rec = {}, { title, onSaved, extra } = {}) {
       onClick: async (close) => {
         if (await confirmBox(entity === 'accounts' ? 'Excluir esta conta e TODOS os registros ligados a ela?' : 'Excluir este registro?', 'Excluir')) {
           remove(entity, rec.id);
-          close();
+          clearDraft();
+          closeFn();
           toast('Excluído');
         }
       },
     });
-  actions.push({ label: 'Cancelar', kind: 'ghost', onClick: (c) => c() });
+  const formTitle = title || `${isNew ? 'Novo' : 'Editar'}: ${ENTITIES[entity].label}`;
+  const guard = formGuard(f, body, { kind: 'form', entity, title: formTitle });
+  actions.push({ label: 'Cancelar', kind: 'ghost', guarded: true, onClick: (c) => c() });
+  let closeFn = null;
   actions.push({
     label: 'Salvar', kind: 'primary',
-    onClick: (close) => {
+    onClick: () => {
       if (!f.validate()) return;
       const saved = upsert(entity, f.read());
-      close();
+      guard.done();
+      closeFn();
       toast('Salvo');
       onSaved && onSaved(saved);
     },
   });
-  modal(title || `${isNew ? 'Novo' : 'Editar'}: ${ENTITIES[entity].label}`, body, { actions, wide: FIELDS[entity].length > 9 });
+  closeFn = modal(formTitle, body, { actions, wide: FIELDS[entity].length > 9, guard });
   return f;
 }
 

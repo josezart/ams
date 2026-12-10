@@ -332,7 +332,7 @@ function contactsTab(a, s) {
     ], { onRow: (c) => openForm('contacts', c), search: true })),
   );
 }
-export const roleCls = (r) => ({ Champion: 'ok', [ENUMS.contactRole[6]]: 'accent', [ENUMS.contactRole[5]]: 'accent', Gerente: 'info', Detrator: 'risk' })[r] || '';
+export const roleCls = (r) => ({ 'Technical Buyer': 'info', Champion: 'ok', [ENUMS.contactRole[6]]: 'accent', [ENUMS.contactRole[5]]: 'accent', Gerente: 'info', Detrator: 'risk' })[r] || '';
 export function lastContactOf(cid) {
   const d = all('interactions').filter((i) => (i.contactIds || []).includes(cid)).map((i) => i.date).sort();
   return d[d.length - 1] || null;
@@ -510,11 +510,12 @@ export function timeline(a) {
     ...db.engagements.filter(m).filter((e) => e.status === 'Realizada').map((e) => ({ date: e.date, kind: e.type, icon: '★', title: e.title, sub: e.outcome || e.objective || '', open: () => openForm('engagements', e) })),
     ...db.trainings.filter(m).map((t) => ({ date: t.startDate, kind: 'Treinamento', icon: '🎓', title: t.course, sub: `${t.platform || ''} · ${t.status || ''}`, open: () => openForm('trainings', t) })),
     ...db.trials.filter(m).map((p) => ({ date: p.startDate, kind: p.kind, icon: '🔑', title: p.products, sub: `${p.status} · até ${fmt.date(p.endDate)}`, open: () => openForm('trials', p) })),
+    ...db.tasks.filter((t) => m(t) && t.status === 'Feito').map((t) => ({ date: t.doneAt || (t.updatedAt || '').slice(0, 10), kind: 'Tarefa concluída', icon: '✓', title: t.title, sub: [t.category, t.notes].filter(Boolean).join(' · '), open: () => openForm('tasks', t), light: true })),
   ].filter((x) => x.date).sort((x, y) => (y.date || '').localeCompare(x.date));
 }
 function timelineList(items) {
   if (!items.length) return h('div', { class: 'empty' }, 'Nenhum registro ainda. Use “Registrar interação”.');
-  return h('ul', { class: 'timeline' }, items.map((it) => h('li', { class: 'click', onclick: it.open },
+  return h('ul', { class: 'timeline' }, items.map((it) => h('li', { class: 'click' + (it.light ? ' tl-light' : ''), onclick: it.open },
     h('span', { class: 'tl-date' }, fmt.date(it.date)),
     h('div', null, h('small', { class: 'muted' }, it.icon + ' ' + it.kind), h('b', { class: 'block' }, it.title), it.sub ? h('small', { class: 'block' }, it.sub) : null,
       it.rec && it.rec.followUpDate && !it.rec.followUpDone ? h('span', null, 'Follow-up ', dueBadge(it.rec.followUpDate), ' ', h('button', { class: 'btn tiny', onclick: (e) => { e.stopPropagation(); patch('interactions', it.rec.id, { followUpDone: true }); } }, '✓ concluído')) : null,
@@ -524,7 +525,7 @@ function timelineList(items) {
 function historyTab(a) {
   return h('div', null,
     h('div', { class: 'toolbar' }, btn('＋ Registrar interação', () => quickLog({ accountId: a.id }), 'primary')),
-    section('Linha do tempo', h('small', { class: 'muted' }, 'interações, atividades técnicas, encontros executivos, treinamentos e avaliações'), timelineList(timeline(a))),
+    section('Linha do tempo', h('small', { class: 'muted' }, 'interações, atividades técnicas, encontros executivos, treinamentos, avaliações e tarefas concluídas (estas não contam como contato com o cliente)'), timelineList(timeline(a))),
   );
 }
 
