@@ -510,7 +510,6 @@ export function timeline(a) {
     ...db.engagements.filter(m).filter((e) => e.status === 'Realizada').map((e) => ({ date: e.date, kind: e.type, icon: '★', title: e.title, sub: e.outcome || e.objective || '', open: () => openForm('engagements', e) })),
     ...db.trainings.filter(m).map((t) => ({ date: t.startDate, kind: 'Treinamento', icon: '🎓', title: t.course, sub: `${t.platform || ''} · ${t.status || ''}`, open: () => openForm('trainings', t) })),
     ...db.trials.filter(m).map((p) => ({ date: p.startDate, kind: p.kind, icon: '🔑', title: p.products, sub: `${p.status} · até ${fmt.date(p.endDate)}`, open: () => openForm('trials', p) })),
-    ...db.tasks.filter((t) => m(t) && t.status === 'Feito').map((t) => ({ date: t.doneAt || (t.updatedAt || '').slice(0, 10), kind: 'Tarefa concluída', icon: '✓', title: t.title, sub: [t.category, t.notes].filter(Boolean).join(' · '), open: () => openForm('tasks', t), light: true })),
   ].filter((x) => x.date).sort((x, y) => (y.date || '').localeCompare(x.date));
 }
 function timelineList(items) {
@@ -525,7 +524,7 @@ function timelineList(items) {
 function historyTab(a) {
   return h('div', null,
     h('div', { class: 'toolbar' }, btn('＋ Registrar interação', () => quickLog({ accountId: a.id }), 'primary')),
-    section('Linha do tempo', h('small', { class: 'muted' }, 'interações, atividades técnicas, encontros executivos, treinamentos, avaliações e tarefas concluídas (estas não contam como contato com o cliente)'), timelineList(timeline(a))),
+    section('Linha do tempo', h('small', { class: 'muted' }, 'interações, atividades técnicas, encontros executivos, treinamentos e avaliações'), timelineList(timeline(a))),
   );
 }
 
